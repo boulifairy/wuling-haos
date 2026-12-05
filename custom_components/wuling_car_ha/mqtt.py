@@ -5,7 +5,7 @@
 1. 先调 REST 接口 `POST /base/mqtt/auth`，用 VIN 换取 MQTT 凭据（token 同时作用户名/密码）。
 2. 连接默认 Broker `tcp://parkingdata.sgmwcloud.com.cn:1883`（明文 TCP），
    ClientID 优先用接口下发值，缺省时按 `{vin}_{手机号后4位}` 拼接。
-   协议版本对齐官方 App（HiveMQ 客户端 `useMqttVersion3`）使用 MQTT 3.1。
+   协议版本对齐官方 App 的 HiveMQ Mqtt3 客户端，使用 MQTT 3.1.1。
 3. 连接成功后订阅 4 条主题（状态 / 控车回执 / 诊断授权 / 泊车通知），QoS=1，心跳 60 秒。
 4. 推送报文可能仍是 `{"sd": "M..."}` 密文，先解密再解析；解析出的状态字段回喂协调器。
 
@@ -55,8 +55,8 @@ class WulingMqttClient:
 
         self._topics = [t.format(vin=vin) for t in const.MQTT_TOPIC_TEMPLATES]
 
-        # 协议版本：官方 App 用 MQTT 3.1（useMqttVersion3），paho 默认 3.1.1，这里显式对齐。
-        protocol = getattr(mqtt, "MQTTv31", mqtt.MQTTv311)
+        # 协议版本：官方 App 的 HiveMQ Mqtt3 客户端实际跑 MQTT 3.1.1，这里显式对齐。
+        protocol = mqtt.MQTTv311
         # paho 2.x 要求显式声明回调 API 版本；1.x 没有 CallbackAPIVersion，走兜底构造
         try:
             client = mqtt.Client(
@@ -77,7 +77,7 @@ class WulingMqttClient:
 
         self._client = client
         host, port = _parse_broker(auth["broker"])
-        protocol_name = "3.1" if protocol == getattr(mqtt, "MQTTv31", None) else "3.1.1"
+        protocol_name = "3.1.1"
         _LOGGER.debug(
             "MQTT 连接 Broker：%s:%s，协议=%s，ClientID：%s，用户名：%s，密码：%s",
             host, port, protocol_name, client_id,

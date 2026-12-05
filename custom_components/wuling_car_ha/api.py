@@ -274,6 +274,10 @@ class WulingAPI:
         """
         for attempt in (0, 1):
             headers = self._headers()
+            # 明文 openapi 网关口径对齐 APK：safeLevel=0，附带公共客户端 id/secret。
+            headers["safe-level"] = "0"
+            headers["sgmwclientid"] = const.CLIENT_ID
+            headers["sgmwclientsecret"] = const.CLIENT_SECRET
             headers["sgmwsignature"] = hashlib.sha256(
                 (
                     _canonical_path(url)
@@ -370,6 +374,32 @@ class WulingAPI:
                 return str(value)
         return ""
 
+    _MASK_KEYS = {
+        "token", "accesstoken", "mqtttoken", "mqtt_token",
+        "password", "mqttpwd", "mqttpassword", "pwd", "pass", "mqtt_pwd",
+        "username", "mqttuser", "mqttusername", "user", "mqtt_user",
+        "loginname", "account", "openid",
+    }
+
+    @classmethod
+    def _masked_payload(cls, payload: Any) -> str:
+        """递归把敏感字段替换成脱敏值，输出紧凑 JSON，供 DEBUG 排查嵌套结构。"""
+
+        def walk(node: Any) -> Any:
+            if isinstance(node, dict):
+                return {
+                    k: (const.mask_secret(str(v)) if str(k).lower() in cls._MASK_KEYS else walk(v))
+                    for k, v in node.items()
+                }
+            if isinstance(node, list):
+                return [walk(v) for v in node]
+            return node
+
+        try:
+            return json.dumps(walk(payload), ensure_ascii=False, separators=(",", ":"))
+        except (TypeError, ValueError):
+            return str(payload)[:500]
+
     def get_mqtt_auth(self) -> dict[str, str]:
         """换取 MQTT 连接凭据。
 
@@ -405,6 +435,8 @@ class WulingAPI:
             "MQTT 凭据接口返回：顶层字段=%s，data 字段=%s",
             sorted(d.keys()), sorted(data.keys()),
         )
+        # 完整原始报文（敏感值脱敏），用于排查是否存在被别名链漏掉的嵌套字段。
+        _LOGGER.debug("MQTT 凭据原始响应（脱敏）：%s", self._masked_payload(d))
         _LOGGER.debug(
             "MQTT 凭据（脱敏）：broker=%s，client_id=%s，username=%s，password=%s，token=%s；"
             "显式下发 username=%s，password=%s，clientId=%s",
