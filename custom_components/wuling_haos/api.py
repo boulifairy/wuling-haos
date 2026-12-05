@@ -331,22 +331,37 @@ class WulingAPI:
     def unlock(self) -> None:
         self._control("/doorLock", {"vin": self.vin, "status": 0})
 
-    def climate_on(self, temperature: int = 24) -> None:
-        """空调开启。只下发开关与基础风量，温度滑杆不做（车型语义不一致）。"""
-        self._control(
-            "/acc",
-            {
-                "vin": self.vin,
-                "accOnOff": "1",
-                "status": "1",
-                "temperature": str(temperature),
-                "blowerLvl": "3",
-                "duration": "10",
-            },
+    def climate_control(
+        self,
+        *,
+        acc_on_off: int,
+        status: int,
+        temperature: int | float | None = None,
+        blower_lvl: int | str | None = None,
+        duration: int | str = "10",
+    ) -> None:
+        """空调通用控制。温度 / 风量缺省时不下发，保留车辆当前值。"""
+        fields: dict[str, Any] = {
+            "vin": self.vin,
+            "accOnOff": str(acc_on_off),
+            "status": str(status),
+        }
+        if temperature is not None:
+            fields["temperature"] = str(temperature)
+        if blower_lvl is not None:
+            fields["blowerLvl"] = str(blower_lvl)
+        fields["duration"] = str(duration)
+        self._control("/acc", fields)
+
+    def climate_on(self, temperature: int = 24, blower_lvl: int = 3) -> None:
+        """空调开启：默认 24℃、3 档风量。"""
+        self.climate_control(
+            acc_on_off=1, status=1,
+            temperature=temperature, blower_lvl=blower_lvl,
         )
 
     def climate_off(self) -> None:
-        self._control("/acc", {"vin": self.vin, "accOnOff": "0", "status": "0"})
+        self.climate_control(acc_on_off=0, status=0)
 
     def search_car(self) -> None:
         self._control("/searchCar", {"vin": self.vin})

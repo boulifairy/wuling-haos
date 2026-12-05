@@ -1,4 +1,4 @@
-"""开关平台：空调、车窗总控、尾门。
+"""开关平台：车窗总控、尾门（空调由 climate 平台的气候实体提供）。
 
 控车指令执行后立即刷一次状态，并在 8 秒后再刷一次，等车辆状态回传。
 写指令不做自动重试，避免重复开锁 / 重复开尾门。
@@ -22,7 +22,6 @@ async def async_setup_entry(
     coordinator: WulingCoordinator = hass.data[const.DOMAIN][entry.entry_id]
     async_add_entities(
         [
-            WulingClimateSwitch(coordinator),
             WulingWindowSwitch(coordinator),
             WulingTailgateSwitch(coordinator),
         ]
@@ -41,30 +40,6 @@ class _BaseSwitch(WulingEntity, SwitchEntity):
         async_call_later(self.hass, delay, _later)
 
 
-class WulingClimateSwitch(_BaseSwitch):
-    """空调开关。只做开关，不做温度滑杆：temperature 在不同车型语义不同（摄氏度 / 档位 / 固定值）。"""
-
-    _attr_name = "空调"
-    _attr_icon = "mdi:air-conditioner"
-
-    def __init__(self, coordinator: WulingCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{self._vin}_climate"
-
-    @property
-    def is_on(self) -> bool | None:
-        v = self.get("ac_status")
-        if v is None:
-            return None
-        return str(v) in ("1", "2")
-
-    async def async_turn_on(self, **kwargs) -> None:
-        await self._run(self.coordinator.api.climate_on)
-
-    async def async_turn_off(self, **kwargs) -> None:
-        await self._run(self.coordinator.api.climate_off)
-
-
 class WulingWindowSwitch(_BaseSwitch):
     """车窗总开关：开=全部降窗，关=全部升窗。"""
 
@@ -72,8 +47,9 @@ class WulingWindowSwitch(_BaseSwitch):
     _attr_icon = "mdi:car-door"
 
     def __init__(self, coordinator: WulingCoordinator) -> None:
-        super().__init__(coordinator)
+        super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_window"
+        self.assign_entity_id("switch", "03_window")
 
     @property
     def is_on(self) -> bool | None:
@@ -94,8 +70,9 @@ class WulingTailgateSwitch(_BaseSwitch):
     _attr_icon = "mdi:car-back"
 
     def __init__(self, coordinator: WulingCoordinator) -> None:
-        super().__init__(coordinator)
+        super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_tailgate"
+        self.assign_entity_id("switch", "04_tailgate")
 
     @property
     def is_on(self) -> bool | None:

@@ -1,4 +1,4 @@
-"""按钮平台：寻车、立即刷新、上电授权。"""
+"""按钮平台：寻车、立即刷新、上电授权（挂在远程车控设备下）。"""
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
@@ -30,8 +30,9 @@ class WulingFindCarButton(WulingEntity, ButtonEntity):
     _attr_icon = "mdi:car-light-high"
 
     def __init__(self, coordinator: WulingCoordinator) -> None:
-        super().__init__(coordinator)
+        super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_find_car"
+        self.assign_entity_id("button", "05_find_car")
 
     async def async_press(self) -> None:
         await self.hass.async_add_executor_job(self.coordinator.api.search_car)
@@ -42,8 +43,9 @@ class WulingRefreshButton(WulingEntity, ButtonEntity):
     _attr_icon = "mdi:refresh"
 
     def __init__(self, coordinator: WulingCoordinator) -> None:
-        super().__init__(coordinator)
+        super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_refresh"
+        self.assign_entity_id("button", "06_refresh")
 
     async def async_press(self) -> None:
         await self.coordinator.async_request_refresh()
@@ -57,8 +59,9 @@ class WulingIgnitionButton(WulingEntity, ButtonEntity):
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, coordinator: WulingCoordinator) -> None:
-        super().__init__(coordinator)
+        super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_ignition"
+        self.assign_entity_id("button", "07_ignition")
 
     async def async_press(self) -> None:
         await self.hass.async_add_executor_job(self.coordinator.api.authorize_ignition)

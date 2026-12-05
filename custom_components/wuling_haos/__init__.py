@@ -17,6 +17,7 @@ PLATFORMS = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
     Platform.LOCK,
+    Platform.CLIMATE,
     Platform.SWITCH,
     Platform.BUTTON,
     Platform.DEVICE_TRACKER,
