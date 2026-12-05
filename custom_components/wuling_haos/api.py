@@ -1,0 +1,369 @@
+"""车联网 REST 客户端：登录、加密、签名、读车况、发控车指令、换取 MQTT 凭据。
+
+协议等价复刻自 Android 客户端 `com.open.wuling`：
+
+1. 登录：灵灵邦 OAuth（`hapi.00bang.cn`），表单提交手机号 + 密码，
+   返回的 `access_token` 是后续所有车厂接口的凭证，没有单独的「车厂登录」。
+2. 请求体：`{"sd": "M<base64>"}`；明文为业务字段 + 设备字段拼成的 JSON，
+   再追加 `checkcode`（对不含 checkcode 的明文求 MD5，按 8/16/8 重排）。
+3. 签名：`SHA256(canonicalPath + token + nonce + timestamp + appVersion)`，
+   放在 `sgmwsignature` 头里；canonicalPath 需要去掉 `junApi/` 前缀。
+4. 响应：同样是 `{"sd": "M..."}`，解密后可能还是 `H4sI` 开头的 gzip 二次压缩。
+
+注意：字段顺序写死，不要改成字典推导，顺序错误会被服务端判签名不合规。
+"""
+from __future__ import annotations
+
+import base64
+import gzip
+import hashlib
+import json
+import random
+import string
+import time
+import uuid
+from typing import Any
+
+import requests
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from . import const
+
+
+# ---------------------------------------------------------------- 异常类型
+
+class WulingError(Exception):
+    """业务失败：服务端明确返回了错误码或指令未执行。"""
+
+
+class AuthError(WulingError):
+    """账号密码错误，或登录态反复失效。配置流据此走重新认证流程。"""
+
+
+class CannotConnect(WulingError):
+    """网络层失败：超时、断网、网关无响应、响应无法解析。"""
+
+
+# ---------------------------------------------------------------- 加解密工具
+
+def _reordered_md5(plain: str) -> str:
+    """按服务端规则重排 MD5：后 8 位 + 中 16 位 + 前 8 位。"""
+    h = hashlib.md5(plain.encode()).hexdigest()
+    return h[24:32] + h[8:24] + h[0:8]
+
+
+def _pkcs7(data: bytes) -> bytes:
+    pad = 16 - len(data) % 16
+    return data + bytes([pad]) * pad
+
+
+def encrypt_fields(fields: dict[str, Any]) -> str:
+    """业务字段序列化为 AES-CBC 密文，返回 `M<base64>`。"""
+    plain = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    body = dict(fields)
+    body["checkcode"] = _reordered_md5(plain)
+    payload = _pkcs7(
+        json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+    )
+    enc = Cipher(algorithms.AES(const.AES_KEY), modes.CBC(const.ZERO_IV)).encryptor()
+    ct = enc.update(payload) + enc.finalize()
+    return "M" + base64.b64encode(ct).decode()
+
+
+def decrypt_payload(sd: str) -> str:
+    """解出 `M<base64>` 密文；二次 gzip 压缩时自动解压。"""
+    s = sd.replace("\/", "/")
+    if s.startswith("M"):
+        s = s[1:]
+    raw = base64.b64decode(s)
+    dec = Cipher(algorithms.AES(const.AES_KEY), modes.CBC(const.ZERO_IV)).decryptor()
+    plain = dec.update(raw) + dec.finalize()
+    plain = plain[: -plain[-1]].decode("utf-8")
+    if plain.startswith("H4sI"):
+        return gzip.decompress(base64.b64decode(plain)).decode("utf-8")
+    return plain
+
+
+def decrypt_body(text: str) -> str:
+    """响应体可能是加密报文，也可能是网关返回的明文错误体。"""
+    text = text.strip()
+    if '"sd"' not in text:
+        return text
+    return decrypt_payload(json.loads(text)["sd"])
+
+
+def _canonical_path(url: str) -> str:
+    """提取参与签名的路径：去掉 scheme://host 与 junApi/ 前缀。"""
+    path = url.split("://", 1)[1].split("/", 1)[1]
+    if path.startswith("junApi/"):
+        path = path[len("junApi/"):]
+    return "/" + path
+
+
+# ---------------------------------------------------------------- 客户端
+
+class WulingAPI:
+    """一个账号对应一个客户端实例；token 缓存在实例内，失效时自动重登一次。"""
+
+    def __init__(self, mobile: str, password: str,
+                 session: requests.Session | None = None) -> None:
+        self.mobile = mobile
+        self.password = password
+        self.session = session or requests.Session()
+        self.token = ""
+        self.vin = ""
+        self.car_name = ""
+        self._read_base = const.READ_BASE
+
+    # ---- 登录 ----
+
+    def login(self) -> str:
+        """表单登录，成功后把 access_token 存到实例并返回。"""
+        form = {
+            "mobile": self.mobile,
+            "password": self.password,
+            "client_id": const.CLIENT_ID,
+            "client_secret": const.CLIENT_SECRET,
+            "response_type": "token",
+            "state": uuid.uuid4().hex,
+        }
+        try:
+            r = self.session.post(
+                const.LLB_LOGIN_URL, data=form,
+                headers=self._device_headers(), timeout=const.TIMEOUT,
+            )
+        except requests.RequestException as e:
+            raise CannotConnect(str(e)) from e
+
+        try:
+            d = r.json()
+        except ValueError as e:
+            raise CannotConnect(f"登录响应不是 JSON：{r.text[:100]}") from e
+
+        code = d.get("errorCode")
+        if code not in (None, 0, "0"):
+            raise AuthError(d.get("errorMessage") or f"登录失败（{code}）")
+        token = ((d.get("data") or {}).get("access_token")) or ""
+        if not token:
+            raise AuthError("登录成功但没有拿到 token")
+        self.token = token
+        return token
+
+    def ensure_token(self) -> str:
+        """供请求头调用：没有 token 时先登录。"""
+        if not self.token:
+            self.login()
+        return self.token
+
+    @staticmethod
+    def _device_headers() -> dict[str, str]:
+        """App 设备层基础头（登录表单与普通业务头共用）。"""
+        return {
+            "channel": "official",
+            "platformNo": "Android",
+            "appVersionCode": const.API_VERSION_CODE,
+            "version": const.API_VERSION,
+            "imei": "unknown",
+            "imsi": "unknown",
+            "deviceModel": const.DEVICE_MODEL,
+            "deviceBrand": const.DEVICE_BRAND,
+            "deviceType": "Android",
+            "accessChannel": "1",
+        }
+
+    # ---- 请求头 / 签名 ----
+
+    def _headers(self) -> dict[str, str]:
+        ts = str(int(time.time() * 1000))
+        nonce = "".join(random.choice(string.ascii_letters + string.digits)
+                        for _ in range(10))
+        return {
+            "Content-Type": "application/json; charset=UTF-8",
+            "Accept": "application/json",
+            "User-Agent": "okhttp/4.9.0",
+            "channel": "linglingbang",
+            "platformNo": "Android",
+            "appVersionCode": const.API_VERSION_CODE,
+            "version": const.API_VERSION,
+            "imei": const.DEVICE_IMEI,
+            "imsi": "unknown",
+            "deviceModel": const.DEVICE_MODEL,
+            "deviceBrand": const.DEVICE_BRAND,
+            "deviceType": "Android",
+            "accessChannel": "1",
+            "sgmwaccesstoken": self.ensure_token(),
+            "sgmwtimestamp": ts,
+            "sgmwnonce": nonce,
+            "sgmwappcode": const.APP_CODE,
+            "sgmwappversion": const.API_VERSION,
+            "sgmwsystem": "android",
+            "sgmwsystemversion": "10",
+            "sgmwplatformno": "android",
+            "safe-level": "1",
+        }
+
+    def _post(self, url: str, fields: dict[str, Any]) -> dict:
+        """加密 POST。500009（会话失效）自动重登重试一次，其余业务错误抛出。"""
+        for attempt in (0, 1):
+            headers = self._headers()
+            headers["sgmwsignature"] = hashlib.sha256(
+                (
+                    _canonical_path(url)
+                    + headers["sgmwaccesstoken"]
+                    + headers["sgmwnonce"]
+                    + headers["sgmwtimestamp"]
+                    + const.APP_VERSION
+                ).encode()
+            ).hexdigest()
+
+            payload = dict(fields)
+            payload.update(
+                {
+                    "ostype": "and",
+                    "imei": const.DEVICE_IMEI,
+                    "mac": const.DEVICE_IMEI,
+                    "model": const.DEVICE_MODEL,
+                    "sdk": "29",
+                    "serviceTime": str(int(headers["sgmwtimestamp"]) + 1),
+                    "mod": const.DEVICE_BRAND,
+                }
+            )
+            body = {"sd": encrypt_fields(payload)}
+
+            try:
+                r = self.session.post(
+                    url, data=json.dumps(body),
+                    headers=headers, timeout=const.TIMEOUT,
+                )
+            except requests.RequestException as e:
+                raise CannotConnect(str(e)) from e
+
+            if not r.text.strip():
+                raise CannotConnect("响应体为空")
+            try:
+                data = json.loads(decrypt_body(r.text))
+            except Exception:
+                # 网关错误体可能没有加密，退回明文 JSON
+                try:
+                    data = r.json()
+                except ValueError:
+                    raise CannotConnect(f"无法解析响应：{r.text[:120]}")
+
+            code = str(data.get("errorCode") or "0")
+            if code == "500009" and attempt == 0:
+                self.token = ""
+                self.login()
+                continue
+            if data.get("errorCode") is not None and code not in ("0", "None"):
+                raise WulingError(
+                    data.get("errorMessage") or f"接口返回错误码 {code}"
+                )
+            if data.get("result") is False or data.get("notSuccess") is True:
+                raise WulingError(data.get("errorMessage") or "指令未被执行")
+            return data
+        raise AuthError("登录态反复失效")
+
+    def _read(self, path: str, fields: dict[str, Any] | None = None) -> dict:
+        """读接口：主前缀失败时换 junApi 前缀重试一次。"""
+        try:
+            return self._post(self._read_base + path, fields or {})
+        except (WulingError, CannotConnect):
+            alt = const.READ_BASE_ALT if self._read_base == const.READ_BASE else const.READ_BASE
+            data = self._post(alt + path, fields or {})
+            self._read_base = alt
+            return data
+
+    # ---- 车况读取 ----
+
+    def get_status(self) -> dict:
+        """主车况：返回 `{"info": carInfo, "status": carStatus, "raw": 原始报文}`。"""
+        d = self._read(const.STATUS_PATH)
+        data = d.get("data") or {}
+        info = data.get("carInfo") or {}
+        status = data.get("carStatus") or {}
+        if not info or not status:
+            raise WulingError("车况数据为空（车辆可能离线）")
+        self.vin = info.get("vin") or self.vin
+        self.car_name = info.get("carName") or info.get("carTypeName") or self.car_name
+        return {"info": info, "status": status, "raw": d}
+
+    def get_check(self) -> dict:
+        """车辆诊断（发动机 / ABS / 转向 / 电池等自检项）。"""
+        return (self._read(const.CHECK_PATH, {"vin": self.vin}).get("data")) or {}
+
+    def get_tire(self) -> dict:
+        """四轮胎压与温度。"""
+        return (self._read(const.TIRE_PATH, {"vin": self.vin}).get("data")) or {}
+
+    def get_yesterday_mileage(self) -> int | None:
+        """昨日里程，取响应里的 `trip` 字段。"""
+        trip = (self._read(const.YESTERDAY_PATH, {"vin": self.vin}).get("data") or {}).get("trip")
+        try:
+            return int(trip)
+        except (TypeError, ValueError):
+            return None
+
+    # ---- MQTT 凭据 ----
+
+    def get_mqtt_auth(self) -> dict[str, str]:
+        """换取 MQTT 连接凭据。
+
+        返回字典可能包含：broker、client_id、username、password、token。
+        实测服务端返回 `data.token`；该 token 同时用作 MQTT 的用户名和密码。
+        其它字段若服务端下发则优先采用，否则用本地默认值兜底。
+        """
+        d = self._post(const.OPENAPI_BASE + const.MQTT_AUTH_PATH, {"vin": self.vin})
+        data = d.get("data") or {}
+        token = data.get("token") or ""
+        return {
+            "broker": data.get("brokerUrl") or data.get("broker") or const.MQTT_BROKER_DEFAULT,
+            "client_id": data.get("clientId") or data.get("clientIdentifier") or "",
+            "username": data.get("username") or token,
+            "password": data.get("password") or token,
+            "token": token,
+        }
+
+    # ---- 控车指令 ----
+
+    def lock(self) -> None:
+        self._control("/doorLock", {"vin": self.vin, "status": 1})
+
+    def unlock(self) -> None:
+        self._control("/doorLock", {"vin": self.vin, "status": 0})
+
+    def climate_on(self, temperature: int = 24) -> None:
+        """空调开启。只下发开关与基础风量，温度滑杆不做（车型语义不一致）。"""
+        self._control(
+            "/acc",
+            {
+                "vin": self.vin,
+                "accOnOff": "1",
+                "status": "1",
+                "temperature": str(temperature),
+                "blowerLvl": "3",
+                "duration": "10",
+            },
+        )
+
+    def climate_off(self) -> None:
+        self._control("/acc", {"vin": self.vin, "accOnOff": "0", "status": "0"})
+
+    def search_car(self) -> None:
+        self._control("/searchCar", {"vin": self.vin})
+
+    def window(self, status: int) -> None:
+        """车窗总控：status 1=降窗，0=升窗。"""
+        self._control("/window", {"vin": self.vin, "status": status})
+
+    def tailgate(self, status: int) -> None:
+        """尾门：status 1=升起，0=关闭。"""
+        self._control("/tailgate", {"vin": self.vin, "status": status})
+
+    def authorize_ignition(self) -> None:
+        """远程上电授权，一键启动的前置动作。"""
+        self._control("/ignition/authorize", {"vin": self.vin})
+
+    def _control(self, path: str, fields: dict[str, Any]) -> None:
+        if not self.vin:
+            self.get_status()
+        self._post(const.CONTROL_BASE + path, fields)

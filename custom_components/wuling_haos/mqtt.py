@@ -1,0 +1,105 @@
+"""MQTT 推送通道：连接车厂 Broker，订阅车辆状态主题，收到推送后刷新实体。
+
+对接流程（与 App 行为一致）：
+
+1. 先调 REST 接口 `POST /base/mqtt/auth`，用 VIN 换取 MQTT 凭据（token 同时作用户名/密码）。
+2. 连接默认 Broker `tcp://parkingdata.sgmwcloud.com.cn:1883`（明文 TCP），
+   ClientID 优先用接口下发值，缺省时按 `{vin}_{手机号后4位}` 拼接。
+3. 连接成功后订阅 4 条主题（状态 / 控车回执 / 诊断授权 / 泊车通知），QoS=1，心跳 60 秒。
+4. 推送报文可能仍是 `{"sd": "M..."}` 密文，先解密再解析；解析出的状态字段回喂协调器。
+
+paho 的网络循环在独立线程里跑（`loop_start`），回调里只做轻量解析，
+实体状态更新通过协调器提供的线程安全回调完成，不在 MQTT 线程里直接改 HA 状态。
+"""
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any, Callable
+
+import paho.mqtt.client as mqtt
+
+from . import const
+from .api import WulingAPI, decrypt_body
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class WulingMqttClient:
+    """MQTT 连接封装。生命周期：`start()` 建立连接，`stop()` 断开并释放线程。"""
+
+    def __init__(self, api: WulingAPI, on_push: Callable[[str, dict[str, Any]], None]) -> None:
+        self._api = api
+        self._on_push = on_push
+        self._client: mqtt.Client | None = None
+        self._topics: list[str] = []
+
+    # ---- 生命周期 ----
+
+    def start(self) -> None:
+        """同步建立连接。应在线程池里调用，避免阻塞 HA 事件循环。"""
+        auth = self._api.get_mqtt_auth()
+        vin = self._api.vin
+        mobile_tail = (self._api.mobile or "")[-4:]
+        client_id = auth["client_id"] or f"{vin}_{mobile_tail}"
+
+        self._topics = [t.format(vin=vin) for t in const.MQTT_TOPIC_TEMPLATES]
+
+        client = mqtt.Client(client_id=client_id, clean_session=True)
+        client.username_pw_set(username=auth["username"], password=auth["password"])
+        client.on_connect = self._on_connect
+        client.on_message = self._on_message
+        client.on_disconnect = self._on_disconnect
+
+        self._client = client
+        _LOGGER.debug("MQTT 连接 Broker：%s，ClientID：%s", auth["broker"], client_id)
+        client.connect(auth["broker"], port=1883, keepalive=const.MQTT_KEEPALIVE)
+        client.loop_start()
+
+    def stop(self) -> None:
+        """断开连接并停止后台循环；集成卸载时调用。"""
+        if self._client is not None:
+            try:
+                self._client.loop_stop()
+                self._client.disconnect()
+            except Exception:  # 连接未建立时 disconnect 会抛错，忽略即可
+                pass
+            self._client = None
+
+    # ---- paho 回调 ----
+
+    def _on_connect(self, client: mqtt.Client, _userdata, _flags, rc: int) -> None:
+        if rc != 0:
+            _LOGGER.warning("MQTT 连接失败，返回码：%s（5=未授权）", rc)
+            return
+        _LOGGER.info("MQTT 已连接，订阅 %d 条主题", len(self._topics))
+        for topic in self._topics:
+            client.subscribe(topic, qos=const.MQTT_QOS)
+
+    def _on_disconnect(self, _client, _userdata, rc: int) -> None:
+        if rc != 0:
+            _LOGGER.warning("MQTT 意外断开（返回码 %s），paho 将自动重连", rc)
+
+    def _on_message(self, _client, _userdata, message: mqtt.MQTTMessage) -> None:
+        topic = message.topic
+        try:
+            payload = self._parse(message.payload)
+        except Exception as err:  # 单条推送解析失败不影响连接
+            _LOGGER.debug("MQTT 报文解析失败 [%s]：%s", topic, err)
+            return
+        if payload:
+            self._on_push(topic, payload)
+
+    # ---- 报文解析 ----
+
+    @staticmethod
+    def _parse(raw: bytes) -> dict[str, Any]:
+        """解密 / 解码推送报文，统一返回 dict。无法解析时返回空 dict。"""
+        text = raw.decode("utf-8", errors="replace").strip()
+        if not text:
+            return {}
+        plain = decrypt_body(text)
+        try:
+            return json.loads(plain)
+        except ValueError:
+            return {}
