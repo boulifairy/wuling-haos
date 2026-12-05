@@ -1,4 +1,4 @@
-"""车门锁实体。状态语义：`doorLockStatus` 为 0 表示已锁，1 表示未锁（官方定义，勿改）。"""
+"""车门锁实体。主锁 `doorLockStatus`：0=已锁、1=未锁；分门锁/尾门锁在 coordinator 里按 1=已锁解码。"""
 from __future__ import annotations
 
 from homeassistant.components.lock import LockEntity
@@ -32,6 +32,18 @@ class WulingLock(WulingEntity, LockEntity):
         if v is None:
             return None
         return str(v) == "0"
+
+    @property
+    def extra_state_attributes(self):
+        """保留门锁原始值，方便核对锁定语义是否反了。"""
+        return {
+            "door_lock_raw": self.get("door_lock_raw"),
+            "door1_lock_raw": self.get("door1_lock_raw"),
+            "door2_lock_raw": self.get("door2_lock_raw"),
+            "door3_lock_raw": self.get("door3_lock_raw"),
+            "door4_lock_raw": self.get("door4_lock_raw"),
+            "trunk_lock_raw": self.get("trunk_lock_raw"),
+        }
 
     async def async_lock(self, **kwargs) -> None:
         await self._run(self.coordinator.api.lock)

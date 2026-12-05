@@ -168,8 +168,11 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         d["left_charge_time"] = _f(st.get("leftChargeTime"))
         d["charge_power"] = self._estimate_charge_power(st)
 
-        # 门 / 窗 / 尾门（锁定语义：0=已锁）
+        # 门 / 窗 / 尾门。注意两套锁定字段语义相反：
+        #   主锁 doorLockStatus：0=已锁、1=未锁（反向，见 lock.py）；
+        #   分门锁 door{i}LockStatus、尾门锁 tailDoorLockStatus：1=已锁、0=未锁（正向）。
         d["door_lock"] = _i(st.get("doorLockStatus"))
+        d["door_lock_raw"] = st.get("doorLockStatus")
         d["ac_status"] = _i(st.get("acStatus"))
         d["door_any_open"] = _i(st.get("doorOpenStatus")) == 1
         d["trunk_open"] = _i(st.get("tailDoorOpenStatus")) == 1
@@ -177,13 +180,15 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         for i in range(1, 5):
             d[f"door{i}_open"] = _i(st.get(f"door{i}OpenStatus")) == 1
             d[f"door{i}_locked"] = (
-                _i(st.get(f"door{i}LockStatus")) == 0
+                _i(st.get(f"door{i}LockStatus")) == 1
                 if st.get(f"door{i}LockStatus") is not None else None
             )
+            d[f"door{i}_lock_raw"] = st.get(f"door{i}LockStatus")
             d[f"window{i}_open"] = _i(st.get(f"window{i}Status")) == 1
             d[f"window{i}_degree"] = _f(st.get(f"window{i}OpenDegree"))
         if st.get("tailDoorLockStatus") is not None:
-            d["trunk_locked"] = _i(st.get("tailDoorLockStatus")) == 0
+            d["trunk_locked"] = _i(st.get("tailDoorLockStatus")) == 1
+        d["trunk_lock_raw"] = st.get("tailDoorLockStatus")
         d["window_any_open"] = any(d.get(f"window{i}_open") for i in range(1, 5))
 
         # 温度 / 空调
