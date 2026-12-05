@@ -25,7 +25,8 @@
         "title": "集成选项",
         "data": {
           "scan_interval": "轮询间隔（秒）",
-          "enable_mqtt": "启用 MQTT 实时推送"
+          "enable_mqtt": "启用 MQTT 实时推送",
+          "amap_key": "高德地图 Key（可选，用于中文地址）"
         }
       }
     }
