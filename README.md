@@ -58,9 +58,9 @@ MQTT 通道在集成内自动完成，无需在 HA 里另外配置 MQTT 组件�
 
 1. **换取凭据**：REST 调用 `POST /junApi/sgmw/base/mqtt/auth`，请求体 `{"vin": "<车辆VIN>"}`，
    返回 `data.token`，该 token 同时作为 MQTT 的用户名和密码。
-2. **连接 Broker**：默认 `tcp://parkingdata.sgmwcloud.com.cn:1883`（明文 TCP）；
-   若接口下发 `brokerUrl` 则以返回值为准。ClientID 优先用接口下发值，缺省时按
-   `{vin}_{手机号后4位}` 拼接。
+2. **连接 Broker**：默认 `tcp://parkingdata.sgmwcloud.com.cn:1883`（明文 TCP），
+   协议版本对齐官方 App 使用 MQTT 3.1；若接口下发 `brokerUrl` 则以返回值为准。
+   ClientID 优先用接口下发值，缺省时按 `{vin}_{手机号后4位}` 拼接。
 3. **订阅主题**（QoS 1，心跳 60 秒，断线自动重连）：
    - `{vin}/prod/sgmw/vehicle/app/status`
    - `{vin}/prod/sgmw/vehicle/control`

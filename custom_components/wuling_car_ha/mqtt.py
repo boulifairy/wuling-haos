@@ -5,6 +5,7 @@
 1. 先调 REST 接口 `POST /base/mqtt/auth`，用 VIN 换取 MQTT 凭据（token 同时作用户名/密码）。
 2. 连接默认 Broker `tcp://parkingdata.sgmwcloud.com.cn:1883`（明文 TCP），
    ClientID 优先用接口下发值，缺省时按 `{vin}_{手机号后4位}` 拼接。
+   协议版本对齐官方 App（HiveMQ 客户端 `useMqttVersion3`）使用 MQTT 3.1。
 3. 连接成功后订阅 4 条主题（状态 / 控车回执 / 诊断授权 / 泊车通知），QoS=1，心跳 60 秒。
 4. 推送报文可能仍是 `{"sd": "M..."}` 密文，先解密再解析；解析出的状态字段回喂协调器。
 
@@ -54,13 +55,20 @@ class WulingMqttClient:
 
         self._topics = [t.format(vin=vin) for t in const.MQTT_TOPIC_TEMPLATES]
 
+        # 协议版本：官方 App 用 MQTT 3.1（useMqttVersion3），paho 默认 3.1.1，这里显式对齐。
+        protocol = getattr(mqtt, "MQTTv31", mqtt.MQTTv311)
         # paho 2.x 要求显式声明回调 API 版本；1.x 没有 CallbackAPIVersion，走兜底构造
         try:
             client = mqtt.Client(
-                mqtt.CallbackAPIVersion.VERSION1, client_id=client_id, clean_session=True
+                mqtt.CallbackAPIVersion.VERSION1,
+                client_id=client_id,
+                clean_session=True,
+                protocol=protocol,
             )
         except AttributeError:
-            client = mqtt.Client(client_id=client_id, clean_session=True)
+            client = mqtt.Client(
+                client_id=client_id, clean_session=True, protocol=protocol
+            )
         client.username_pw_set(username=auth["username"], password=auth["password"])
         client.on_connect = self._on_connect
         client.on_subscribe = self._on_subscribe
@@ -69,9 +77,11 @@ class WulingMqttClient:
 
         self._client = client
         host, port = _parse_broker(auth["broker"])
+        protocol_name = "3.1" if protocol == getattr(mqtt, "MQTTv31", None) else "3.1.1"
         _LOGGER.debug(
-            "MQTT 连接 Broker：%s:%s，ClientID：%s，用户名：%s",
-            host, port, client_id, const.mask_secret(auth["username"]),
+            "MQTT 连接 Broker：%s:%s，协议=%s，ClientID：%s，用户名：%s，密码：%s",
+            host, port, protocol_name, client_id,
+            const.mask_secret(auth["username"]), const.mask_secret(auth["password"]),
         )
         client.connect(host, port=port, keepalive=const.MQTT_KEEPALIVE)
         client.loop_start()
@@ -88,13 +98,21 @@ class WulingMqttClient:
 
     # ---- paho 回调 ----
 
-    def _on_connect(self, client: mqtt.Client, _userdata, _flags, rc: int) -> None:
+    def _on_connect(self, client: mqtt.Client, _userdata, flags, rc: int) -> None:
+        # flags 为 paho 回调字典，session present 表示 Broker 是否保留了上次会话
+        session_present = flags.get("session present") if isinstance(flags, dict) else None
         if rc != 0:
+            # 返回码语义对齐官方 App：1=用户名密码错误，2=服务不可用，3=ClientID 不合法，
+            # 4=协议版本不支持，5=未授权（账号无权限 / 来源受限）
             _LOGGER.warning(
-                "MQTT 连接失败，返回码：%s（4=用户名密码错误，5=未授权，3=Broker 不可用）", rc
+                "MQTT 连接失败，返回码：%s（1=用户名密码错误，2=服务不可用，3=ClientID 不合法，"
+                "4=协议版本不支持，5=未授权/账号无权限或来源受限），会话标志：%s",
+                rc, session_present,
             )
             return
-        _LOGGER.info("MQTT 已连接，订阅 %d 条主题", len(self._topics))
+        _LOGGER.info(
+            "MQTT 已连接（会话保留=%s），订阅 %d 条主题", session_present, len(self._topics)
+        )
         for topic in self._topics:
             _LOGGER.debug("订阅主题：%s（QoS=%s）", topic, const.MQTT_QOS)
             client.subscribe(topic, qos=const.MQTT_QOS)

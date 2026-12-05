@@ -382,31 +382,38 @@ class WulingAPI:
         d = self._post_plain(url, {"vin": self.vin})
         data = d.get("data") or {}
         token = self._pick(data, "token", "accessToken")
+        raw_username = self._pick(
+            data, "username", "mqttUser", "mqttUsername", "user", "userName", "mqtt_user"
+        )
+        raw_password = self._pick(
+            data, "password", "mqttPwd", "mqttPassword", "pwd", "pass", "mqtt_pwd"
+        )
+        raw_client_id = self._pick(
+            data, "clientId", "client_id", "mqttClientId", "mqtt_client_id", "clientIdentifier"
+        )
         auth = {
             "broker": self._pick(data, "brokerUrl", "broker") or const.MQTT_BROKER_DEFAULT,
-            "client_id": self._pick(
-                data, "clientId", "client_id", "mqttClientId", "mqtt_client_id", "clientIdentifier"
-            ),
-            "username": self._pick(
-                data, "username", "mqttUser", "mqttUsername", "user", "userName", "mqtt_user"
-            ) or token,
-            "password": self._pick(
-                data, "password", "mqttPwd", "mqttPassword", "pwd", "pass", "mqtt_pwd"
-            ) or token,
+            "client_id": raw_client_id,
+            # 响应未单独下发用户名 / 密码时，按公开参考实现统一回退用 token
+            "username": raw_username or token,
+            "password": raw_password or token,
             "token": token,
         }
-        # 诊断日志：只记字段名与脱敏后的取值，便于定位凭据层是否取到值
+        # 诊断日志：只记字段名与脱敏后的取值，并标注哪些字段是接口显式下发的，
+        # 便于定位凭据层是否取到值、Broker 拒绝到底发生在哪一层。
         _LOGGER.debug(
             "MQTT 凭据接口返回：顶层字段=%s，data 字段=%s",
             sorted(d.keys()), sorted(data.keys()),
         )
         _LOGGER.debug(
-            "MQTT 凭据（脱敏）：broker=%s，client_id=%s，username=%s，password=%s，token=%s",
+            "MQTT 凭据（脱敏）：broker=%s，client_id=%s，username=%s，password=%s，token=%s；"
+            "显式下发 username=%s，password=%s，clientId=%s",
             auth["broker"],
             auth["client_id"] or "(本地拼接)",
             const.mask_secret(auth["username"]),
             const.mask_secret(auth["password"]),
             const.mask_secret(auth["token"]),
+            bool(raw_username), bool(raw_password), bool(raw_client_id),
         )
         if not token:
             _LOGGER.warning("MQTT 凭据为空：服务端未下发 token，连接大概率被 Broker 拒绝")
