@@ -204,7 +204,8 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         # 温度 / 空调
         d["interior_temp"] = _f(st.get("interiorTemperature"))
         d["ac_target_temp"] = _f(st.get("accCntTemp"))
-        d["ac_current_temp"] = _f(st.get("invActTemp"))
+        # 车内当前温度以 interiorTemperature 为准；invActTemp 为逆变器/电机温度，不并入空调面板
+        d["ac_current_temp"] = _f(st.get("interiorTemperature"))
 
         # 档位 / 钥匙 / 动力 / 哨兵
         d["gear"] = {"10": "P", "12": "D", "13": "N", "14": "R"}.get(

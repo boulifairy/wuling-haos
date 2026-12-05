@@ -4,7 +4,7 @@
 
 - ``acStatus``：0=关、1=制冷、2=制热；
 - ``accCntTemp``：目标温度，范围 17~33℃，步进 1℃；
-- ``invActTemp``：车内当前温度；
+- ``interiorTemperature``：车内当前温度；
 - ``blowerLvl``：风量 1~7 档；
 - 快速制冷：17℃ + 最大风量；快速制热：33℃ + 最大风量（对应 App 快速模式）。
 
@@ -18,9 +18,9 @@ from homeassistant.components.climate import (
     HVACMode,
     ClimateEntity,
     ClimateEntityFeature,
-    UnitOfTemperature,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
@@ -63,9 +63,19 @@ class WulingClimate(WulingEntity, ClimateEntity):
         self._attr_supported_features = (
             ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.FAN_MODE
         )
-        self._fan_mode: str | None = None
+        # HA 2026 要求这些属性在实例上初始化，协调器刷新时在 _handle_coordinator_update 同步
+        self._attr_fan_mode: str | None = None
+        self._attr_hvac_mode: HVACMode | None = None
+        self._attr_target_temperature: float | None = None
 
     # ---- 状态回读 ----
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """协调器刷新后把回读值同步到 _attr_ 属性，再写 HA 状态。"""
+        self._attr_hvac_mode = self.hvac_mode
+        self._attr_target_temperature = self.target_temperature
+        self.async_write_ha_state()
 
     @property
     def hvac_mode(self) -> HVACMode | None:
@@ -80,7 +90,7 @@ class WulingClimate(WulingEntity, ClimateEntity):
 
     @property
     def current_temperature(self) -> float | None:
-        return self.get("ac_current_temp")
+        return self.get("interior_temp")
 
     @property
     def target_temperature(self) -> float | None:
@@ -88,7 +98,11 @@ class WulingClimate(WulingEntity, ClimateEntity):
 
     @property
     def fan_mode(self) -> str | None:
-        return self._fan_mode
+        return self._attr_fan_mode
+
+    def _status_for_current_mode(self) -> int:
+        """沿用当前模式下发指令：制热 status=2，其余按制冷 status=1。"""
+        return 2 if self.hvac_mode == HVACMode.HEAT else 1
 
     # ---- 控制 ----
 
@@ -116,14 +130,14 @@ class WulingClimate(WulingEntity, ClimateEntity):
         if hvac_mode == HVACMode.HEAT:
             # 快速制热：33℃、最大风量
             await self._run(lambda: api.climate_control(
-                acc_on_off=1, status=1, temperature=33, blower_lvl=7, duration=20,
+                acc_on_off=1, status=2, temperature=33, blower_lvl=7, duration=20,
             ))
             return
         # AUTO：保持当前目标温度与风量开启
         await self._run(lambda: api.climate_control(
-            acc_on_off=1, status=1,
+            acc_on_off=1, status=self._status_for_current_mode(),
             temperature=self.target_temperature,
-            blower_lvl=self._fan_mode or DEFAULT_FAN,
+            blower_lvl=self._attr_fan_mode or DEFAULT_FAN,
         ))
 
     async def async_set_temperature(self, **kwargs) -> None:
@@ -131,14 +145,14 @@ class WulingClimate(WulingEntity, ClimateEntity):
         if num is None:
             return
         await self._run(lambda: self.coordinator.api.climate_control(
-            acc_on_off=1, status=1,
-            temperature=num, blower_lvl=self._fan_mode or DEFAULT_FAN,
+            acc_on_off=1, status=self._status_for_current_mode(),
+            temperature=num, blower_lvl=self._attr_fan_mode or DEFAULT_FAN,
         ))
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
-        self._fan_mode = fan_mode
+        self._attr_fan_mode = fan_mode
         await self._run(lambda: self.coordinator.api.climate_control(
-            acc_on_off=1, status=1,
+            acc_on_off=1, status=self._status_for_current_mode(),
             temperature=self.target_temperature,
             blower_lvl=fan_mode,
         ))

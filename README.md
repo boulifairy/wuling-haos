@@ -51,7 +51,7 @@ MQTT 推送通道，状态变化可实时刷新，不必只靠定时轮询。
 - 目标温度 17–33℃，步进 1℃；
 - 风量 1–7 档；
 - 快速制冷（17℃ 最大风量）、快速制热（33℃ 最大风量），对应 App 快速模式；
-- 回读空调状态（`acStatus`）、目标温度（`accCntTemp`）、当前温度（`invActTemp`）。
+- 回读空调状态（`acStatus`）、目标温度（`accCntTemp`）、车内当前温度（`interiorTemperature`）；`invActTemp` 为逆变器/电机温度，不并入空调面板。
 
 ## MQTT 对接说明
 
