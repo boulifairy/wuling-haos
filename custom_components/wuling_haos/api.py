@@ -18,6 +18,7 @@ import base64
 import gzip
 import hashlib
 import json
+import logging
 import random
 import string
 import time
@@ -28,6 +29,8 @@ import requests
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from . import const
+
+_LOGGER = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------- 异常类型
@@ -315,13 +318,29 @@ class WulingAPI:
         d = self._post(const.OPENAPI_BASE + const.MQTT_AUTH_PATH, {"vin": self.vin})
         data = d.get("data") or {}
         token = data.get("token") or ""
-        return {
+        auth = {
             "broker": data.get("brokerUrl") or data.get("broker") or const.MQTT_BROKER_DEFAULT,
             "client_id": data.get("clientId") or data.get("clientIdentifier") or "",
             "username": data.get("username") or token,
             "password": data.get("password") or token,
             "token": token,
         }
+        # 诊断日志：只记字段名与脱敏后的取值，便于定位凭据层是否取到值
+        _LOGGER.debug(
+            "MQTT 凭据接口返回：顶层字段=%s，data 字段=%s",
+            sorted(d.keys()), sorted(data.keys()),
+        )
+        _LOGGER.debug(
+            "MQTT 凭据（脱敏）：broker=%s，client_id=%s，username=%s，password=%s，token=%s",
+            auth["broker"],
+            auth["client_id"] or "(本地拼接)",
+            const.mask_secret(auth["username"]),
+            const.mask_secret(auth["password"]),
+            const.mask_secret(auth["token"]),
+        )
+        if not token:
+            _LOGGER.warning("MQTT 凭据为空：服务端未下发 token，连接大概率被 Broker 拒绝")
+        return auth
 
     # ---- 控车指令 ----
 

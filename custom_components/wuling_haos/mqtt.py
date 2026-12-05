@@ -57,12 +57,16 @@ class WulingMqttClient:
         client = mqtt.Client(client_id=client_id, clean_session=True)
         client.username_pw_set(username=auth["username"], password=auth["password"])
         client.on_connect = self._on_connect
+        client.on_subscribe = self._on_subscribe
         client.on_message = self._on_message
         client.on_disconnect = self._on_disconnect
 
         self._client = client
         host, port = _parse_broker(auth["broker"])
-        _LOGGER.debug("MQTT 连接 Broker：%s:%s，ClientID：%s", host, port, client_id)
+        _LOGGER.debug(
+            "MQTT 连接 Broker：%s:%s，ClientID：%s，用户名：%s",
+            host, port, client_id, const.mask_secret(auth["username"]),
+        )
         client.connect(host, port=port, keepalive=const.MQTT_KEEPALIVE)
         client.loop_start()
 
@@ -80,11 +84,21 @@ class WulingMqttClient:
 
     def _on_connect(self, client: mqtt.Client, _userdata, _flags, rc: int) -> None:
         if rc != 0:
-            _LOGGER.warning("MQTT 连接失败，返回码：%s（5=未授权）", rc)
+            _LOGGER.warning(
+                "MQTT 连接失败，返回码：%s（4=用户名密码错误，5=未授权，3=Broker 不可用）", rc
+            )
             return
         _LOGGER.info("MQTT 已连接，订阅 %d 条主题", len(self._topics))
         for topic in self._topics:
+            _LOGGER.debug("订阅主题：%s（QoS=%s）", topic, const.MQTT_QOS)
             client.subscribe(topic, qos=const.MQTT_QOS)
+
+    def _on_subscribe(self, _client, _userdata, mid, granted_qos) -> None:
+        """订阅回执：granted_qos 为每条主题批准的 QoS，128 表示该主题被拒绝。"""
+        if any(q == 128 for q in granted_qos):
+            _LOGGER.warning("MQTT 订阅被拒绝：mid=%s，批准 QoS=%s", mid, list(granted_qos))
+        else:
+            _LOGGER.debug("MQTT 订阅回执：mid=%s，批准 QoS=%s", mid, list(granted_qos))
 
     def _on_disconnect(self, _client, _userdata, rc: int) -> None:
         if rc != 0:
@@ -92,13 +106,20 @@ class WulingMqttClient:
 
     def _on_message(self, _client, _userdata, message: mqtt.MQTTMessage) -> None:
         topic = message.topic
+        raw = message.payload or b""
+        _LOGGER.debug(
+            "收到 MQTT 报文 [%s]，%d 字节，前 64 字节 hex：%s",
+            topic, len(raw), raw[:64].hex(),
+        )
         try:
-            payload = self._parse(message.payload)
+            payload = self._parse(raw)
         except Exception as err:  # 单条推送解析失败不影响连接
             _LOGGER.debug("MQTT 报文解析失败 [%s]：%s", topic, err)
             return
         if payload:
             self._on_push(topic, payload)
+        else:
+            _LOGGER.debug("MQTT 报文 [%s] 未能解析为结构化数据", topic)
 
     # ---- 报文解析 ----
 
@@ -109,6 +130,7 @@ class WulingMqttClient:
         if not text:
             return {}
         plain = decrypt_body(text)
+        _LOGGER.debug("报文首字符：%r，明文预览：%s", text[:1], plain[:80])
         try:
             return json.loads(plain)
         except ValueError:

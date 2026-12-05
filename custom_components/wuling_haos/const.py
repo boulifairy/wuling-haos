@@ -68,3 +68,16 @@ MQTT_TOPIC_TEMPLATES = (
 # ---------------- 配置项 key ----------------
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_ENABLE_MQTT = "enable_mqtt"
+
+
+def mask_secret(value: str | None) -> str:
+    """日志脱敏：只保留前两位，其余以 *** 代替并标注长度；空值返回 (空)。
+
+    密码、令牌等敏感字段禁止以明文写入日志，统一走这个函数。
+    """
+    if not value:
+        return "(空)"
+    v = str(value)
+    if len(v) <= 2:
+        return f"***(len={len(v)})"
+    return f"{v[:2]}***(len={len(v)})"

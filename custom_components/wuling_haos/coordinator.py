@@ -59,6 +59,7 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         """首次刷新拿到 VIN 后启动 MQTT；失败仅记日志，不影响轮询。"""
         if not self.enable_mqtt or self._mqtt is not None:
             return
+        _LOGGER.debug("启动 MQTT 推送通道，VIN=%s", self.api.vin)
         try:
             self._mqtt = WulingMqttClient(self.api, self._handle_push)
             await self.hass.async_add_executor_job(self._mqtt.start)
