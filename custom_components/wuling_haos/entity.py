@@ -11,8 +11,9 @@
 - ``battery``：动力与电池；
 - ``diagnostic``：自检诊断与档案标识。
 
-设备页内同类实体默认按实体 ID 排序，因此各平台在登记时用 ``obj_id``
-带方位序号（左前 1、右前 2、左后 3、右后 4），保证固定排列顺序。
+实体 ID 在平台内全局唯一，因此 ``obj_id`` 前会再带上所属分组后缀，
+避免车门 / 车窗等同平台不同分组的序号撞车。设备页默认按名称排序，
+方位类实体的名称序号（左前 1、右前 2、左后 3、右后 4）由各平台登记。
 """
 from __future__ import annotations
 
@@ -42,6 +43,7 @@ class WulingEntity(CoordinatorEntity[WulingCoordinator]):
 
     def __init__(self, coordinator: WulingCoordinator, group: str = "main") -> None:
         super().__init__(coordinator)
+        self._group = group
         info = coordinator.data or {}
         self._vin = info.get("vin") or "unknown"
         car_name = info.get("car_name") or "五菱车控"
@@ -67,8 +69,10 @@ class WulingEntity(CoordinatorEntity[WulingCoordinator]):
         )
 
     def assign_entity_id(self, platform: str, obj_id: str) -> None:
-        """按平台 + 有序对象 ID 显式指定实体 ID，固定设备页排列顺序。"""
-        self.entity_id = f"{platform}.{self._vin.lower()}_{obj_id}"
+        """显式指定实体 ID；分组后缀保证平台内 ID 全局唯一，不跨组撞车。"""
+        suffix, _ = GROUPS.get(self._group, GROUPS["main"])
+        prefix = f"{suffix}_" if suffix else ""
+        self.entity_id = f"{platform}.{self._vin.lower()}_{prefix}{obj_id}"
 
     @property
     def data(self) -> dict[str, Any]:

@@ -40,11 +40,6 @@ class WulingTracker(WulingEntity, TrackerEntity):
         return self.get("longitude")
 
     @property
-    def location_name(self) -> str | None:
-        """高德逆地理得到的中文地址；未配置 key 时为空。"""
-        return self.get("address") or None
-
-    @property
     def extra_state_attributes(self):
         return {
             "collect_time": self.get("collect_time"),

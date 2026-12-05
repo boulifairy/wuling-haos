@@ -68,8 +68,3 @@ MQTT_TOPIC_TEMPLATES = (
 # ---------------- 配置项 key ----------------
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_ENABLE_MQTT = "enable_mqtt"
-CONF_AMAP_KEY = "amap_key"
-
-# 高德逆地理编码（可选）：不填 key 时不解析中文地址
-AMAP_REGEO_URL = "https://restapi.amap.com/v3/geocode/regeo"
-AMAP_CACHE_SECONDS = 600            # 同一坐标地址缓存时长，避免频繁调用耗配额

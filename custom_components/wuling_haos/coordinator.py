@@ -12,12 +12,8 @@
 from __future__ import annotations
 
 import logging
-import math
-import time
 from datetime import datetime, timedelta
 from typing import Any
-
-import requests
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -46,21 +42,16 @@ def _i(v: Any) -> int | None:
 
 class WulingCoordinator(DataUpdateCoordinator[dict]):
     def __init__(self, hass: HomeAssistant, api: WulingAPI,
-                 interval: int, enable_mqtt: bool, amap_key: str = "") -> None:
+                 interval: int, enable_mqtt: bool) -> None:
         super().__init__(
             hass, _LOGGER, name=const.DOMAIN,
             update_interval=timedelta(seconds=interval), always_update=False,
         )
         self.api = api
         self.enable_mqtt = enable_mqtt
-        self.amap_key = amap_key.strip()
         self._mqtt: WulingMqttClient | None = None
         self._last_slow = datetime.min
         self._slow: dict[str, Any] = {}
-        # 地址逆地理缓存：避免每次轮询都调高德接口消耗配额
-        self._address_cache: dict[str, Any] = {
-            "address": "", "lng": None, "lat": None, "ts": 0.0,
-        }
 
     # ---------------- 生命周期 ----------------
 
@@ -286,8 +277,6 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         lat, lon = _f(st.get("latitude")), _f(st.get("longitude"))
         d["latitude"] = lat if lat and abs(lat) > 0.0001 else None
         d["longitude"] = lon if lon and abs(lon) > 0.0001 else None
-        d["address"] = self._resolve_address(d["longitude"], d["latitude"])
-
         return d
 
     @staticmethod
@@ -304,79 +293,6 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         if 340 <= v <= 360 and 45 <= c <= 55:
             return None
         return round(v * c / 1000, 2)
-
-    # ---------------- 地址逆地理（可选高德 key） ----------------
-
-    def _resolve_address(self, lng: float | None, lat: float | None) -> str | None:
-        """坐标转中文地址。未配置高德 key、无坐标或接口失败时返回缓存/None。"""
-        if lng is None or lat is None:
-            return self._address_cache["address"] or None
-
-        cache = self._address_cache
-        same_place = (
-            cache["lng"] is not None and cache["lat"] is not None
-            and abs(cache["lng"] - lng) < 1e-4 and abs(cache["lat"] - lat) < 1e-4
-        )
-        if same_place and time.time() - cache["ts"] < const.AMAP_CACHE_SECONDS:
-            return cache["address"] or None
-
-        if not self.amap_key:
-            return None
-
-        try:
-            gcj_lng, gcj_lat = self._wgs2gcj(lng, lat)
-            resp = requests.get(
-                const.AMAP_REGEO_URL,
-                params={
-                    "key": self.amap_key,
-                    "location": f"{gcj_lng:.6f},{gcj_lat:.6f}",
-                    "output": "json",
-                    "extensions": "base",
-                },
-                timeout=10,
-            )
-            result = resp.json()
-            if str(result.get("status")) != "1":
-                _LOGGER.debug("高德逆地理失败：%s", result.get("info"))
-                return cache["address"] or None
-            address = (result.get("regeocode") or {}).get("formatted_address") or ""
-        except (requests.RequestException, ValueError) as err:
-            _LOGGER.debug("高德逆地理请求异常：%s", err)
-            return cache["address"] or None
-
-        cache.update({"address": address, "lng": lng, "lat": lat, "ts": time.time()})
-        return address or None
-
-    @staticmethod
-    def _wgs2gcj(lng: float, lat: float) -> tuple[float, float]:
-        """WGS84 坐标转 GCJ02（高德/腾讯地图坐标系）。境外坐标原样返回。"""
-        def out_of_china(x: float, y: float) -> bool:
-            return x < 72.004 or x > 137.8347 or y < 0.8293 or y > 55.8271
-
-        def t_lat(x: float, y: float) -> float:
-            ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * math.sqrt(abs(x))
-            ret += (20.0 * math.sin(6.0 * x * math.pi) + 20.0 * math.sin(2.0 * x * math.pi)) * 2.0 / 3.0
-            ret += (20.0 * math.sin(y * math.pi) + 40.0 * math.sin(y / 3.0 * math.pi)) * 2.0 / 3.0
-            ret += (160.0 * math.sin(y / 12.0 * math.pi) + 320 * math.sin(y * math.pi / 30.0)) * 2.0 / 3.0
-            return ret
-
-        def t_lng(x: float, y: float) -> float:
-            ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * math.sqrt(abs(x))
-            ret += (20.0 * math.sin(6.0 * x * math.pi) + 20.0 * math.sin(2.0 * x * math.pi)) * 2.0 / 3.0
-            ret += (20.0 * math.sin(x * math.pi) + 40.0 * math.sin(x / 3.0 * math.pi)) * 2.0 / 3.0
-            ret += (150.0 * math.sin(x / 12.0 * math.pi) + 300.0 * math.sin(x / 30.0 * math.pi)) * 2.0 / 3.0
-            return ret
-
-        if out_of_china(lng, lat):
-            return lng, lat
-        d_lat = t_lat(lng - 105.0, lat - 35.0)
-        d_lng = t_lng(lng - 105.0, lat - 35.0)
-        rad_lat = lat / 180.0 * math.pi
-        magic = 1 - 0.006693421622965943 * (rad_lat * rad_lat)
-        sqrt_magic = math.sqrt(magic)
-        d_lat = (d_lat * 180.0) / ((6378137 * (1 - 0.006693421622965943)) / (magic * sqrt_magic) * math.pi)
-        d_lng = (d_lng * 180.0) / (6378137 / sqrt_magic * math.pi)
-        return lng + d_lng, lat + d_lat
 
     @property
     def vin(self) -> str:

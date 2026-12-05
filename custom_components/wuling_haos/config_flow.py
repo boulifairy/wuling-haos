@@ -100,10 +100,6 @@ class WulingOptionsFlow(config_entries.OptionsFlow):
                         const.CONF_ENABLE_MQTT,
                         default=options.get(const.CONF_ENABLE_MQTT, True),
                     ): bool,
-                    vol.Optional(
-                        const.CONF_AMAP_KEY,
-                        default=options.get(const.CONF_AMAP_KEY, ""),
-                    ): str,
                 }
             ),
         )

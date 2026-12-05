@@ -28,9 +28,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     api = WulingAPI(entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
     interval = entry.options.get(const.CONF_SCAN_INTERVAL, const.DEFAULT_SCAN_INTERVAL)
     enable_mqtt = entry.options.get(const.CONF_ENABLE_MQTT, True)
-    amap_key = entry.options.get(const.CONF_AMAP_KEY, "")
 
-    coordinator = WulingCoordinator(hass, api, interval, enable_mqtt, amap_key)
+    coordinator = WulingCoordinator(hass, api, interval, enable_mqtt)
     # 首次拉取：鉴权失败走 ConfigEntryAuthFailed，网络类失败 HA 会自动重试
     await coordinator.async_config_entry_first_refresh()
     await coordinator.async_setup_mqtt()
