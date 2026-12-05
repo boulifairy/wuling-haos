@@ -1,0 +1,69 @@
+"""常量定义：域名、接口路径、刷新间隔、MQTT 参数。
+
+后期如需调整接口地址、轮询频率或 MQTT 订阅主题，只改本文件即可，
+不要把这些值散落到各平台代码里。
+"""
+from __future__ import annotations
+
+# 集成在 Home Assistant 中的唯一标识，必须与 custom_components 下的文件夹名一致
+DOMAIN = "wuling_haos"
+TITLE = "五菱/宝骏汽车HA集成"
+MANUFACTURER = "上汽通用五菱"
+
+# ---------------- 轮询刷新 ----------------
+DEFAULT_SCAN_INTERVAL = 60          # 主车况轮询间隔（秒）
+SLOW_INTERVAL_MINUTES = 10          # 胎压 / 诊断 / 昨日里程等低频接口刷新周期（分钟）
+
+# ---------------- 账号 / 客户端凭据 ----------------
+# 以下为 App 内置的公共客户端标识（非用户个人密钥），已由公开逆向资料交叉确认。
+CLIENT_ID = "2019041810222516127"
+CLIENT_SECRET = "c5ad2a4290faa3df39683865c2e10310"
+
+APP_VERSION = "1920"
+APP_CODE = "sgmw_llb"
+API_VERSION = "V8.2.24"
+API_VERSION_CODE = "1920"
+DEVICE_IMEI = "a-895ecd09a317338c"
+DEVICE_MODEL = "V1938CT"
+DEVICE_BRAND = "vivo"
+
+# ---------------- 服务端地址 ----------------
+LLB_LOGIN_URL = "https://hapi.00bang.cn/llb/oauth/llb/ucenter/login"
+
+# 读接口：主前缀失败时自动回退到 junApi 前缀再试一次（不同车系路由不同）
+READ_BASE = "https://carc.baojun.net/sgmw"
+READ_BASE_ALT = "https://carc.baojun.net/junApi/sgmw"
+
+# 控车 / MQTT 凭证接口前缀
+OPENAPI_BASE = "https://openapi.baojun.net/junApi/sgmw"
+CONTROL_BASE = OPENAPI_BASE + "/car/control"
+
+# 读接口路径
+STATUS_PATH = "/userCarRelation/queryDefaultCarStatus"
+CHECK_PATH = "/car/check/all"
+TIRE_PATH = "/car/info/tire/pressure"
+YESTERDAY_PATH = "/car/yesterday/mileage"
+MQTT_AUTH_PATH = "/base/mqtt/auth"
+
+# ---------------- 加解密 ----------------
+AES_KEY = bytes.fromhex("F6F472F595B511EA9237685B35A8F866")
+ZERO_IV = bytes(16)
+TIMEOUT = 20
+
+# ---------------- MQTT ----------------
+# 默认 Broker；凭证接口若返回 brokerUrl 则以返回值为准
+MQTT_BROKER_DEFAULT = "tcp://parkingdata.sgmwcloud.com.cn:1883"
+MQTT_KEEPALIVE = 60                 # 心跳秒数
+MQTT_QOS = 1
+
+# 订阅主题模板，{vin} 在连接前替换为车辆 VIN
+MQTT_TOPIC_TEMPLATES = (
+    "{vin}/prod/sgmw/vehicle/app/status",
+    "{vin}/prod/sgmw/vehicle/control",
+    "{vin}/prod/sgmw/vehicle/car_check_authorize/business",
+    "{vin}/prod/sgmw/vehicle/car_parking_notify/business",
+)
+
+# ---------------- 配置项 key ----------------
+CONF_SCAN_INTERVAL = "scan_interval"
+CONF_ENABLE_MQTT = "enable_mqtt"

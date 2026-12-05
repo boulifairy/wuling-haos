@@ -1,0 +1,33 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "添加五菱 / 宝骏车辆",
+        "data": {
+          "username": "手机号",
+          "password": "密码"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "账号或密码错误",
+      "cannot_connect": "连接失败",
+      "unknown": "未知错误"
+    },
+    "abort": {
+      "already_configured": "该车辆已添加",
+      "reauth_successful": "重新认证成功"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "集成选项",
+        "data": {
+          "scan_interval": "轮询间隔（秒）",
+          "enable_mqtt": "启用 MQTT 实时推送"
+        }
+      }
+    }
+  }
+}
