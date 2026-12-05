@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 import paho.mqtt.client as mqtt
 
@@ -23,6 +24,14 @@ from . import const
 from .api import WulingAPI, decrypt_body
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _parse_broker(url: str) -> tuple[str, int]:
+    """从 `tcp://host:1883` 这类地址里拆出主机和端口；paho 的 connect 不接受带协议的整串。"""
+    parsed = urlparse(url)
+    host = parsed.hostname or url
+    port = parsed.port or const.MQTT_PORT_DEFAULT
+    return host, port
 
 
 class WulingMqttClient:
@@ -52,8 +61,9 @@ class WulingMqttClient:
         client.on_disconnect = self._on_disconnect
 
         self._client = client
-        _LOGGER.debug("MQTT 连接 Broker：%s，ClientID：%s", auth["broker"], client_id)
-        client.connect(auth["broker"], port=1883, keepalive=const.MQTT_KEEPALIVE)
+        host, port = _parse_broker(auth["broker"])
+        _LOGGER.debug("MQTT 连接 Broker：%s:%s，ClientID：%s", host, port, client_id)
+        client.connect(host, port=port, keepalive=const.MQTT_KEEPALIVE)
         client.loop_start()
 
     def stop(self) -> None:

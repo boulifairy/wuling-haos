@@ -46,3 +46,8 @@ class WulingTracker(WulingEntity, TrackerEntity):
             "color": self.get("color"),
             "car_type": self.get("car_type"),
         }
+
+    @property
+    def entity_picture(self) -> str | None:
+        """车厂下发的车辆图片 URL；没有时用 mdi:car 图标兜底。"""
+        return self.get("car_image") or None

@@ -127,6 +127,7 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         d["car_type"] = f"{info.get('carTypeName', '')} {info.get('model', '')}".strip()
         d["plate"] = info.get("carPlate") or ""
         d["color"] = info.get("colorName") or ""
+        d["car_image"] = info.get("image") or info.get("carImage") or ""
         d["collect_time"] = st.get("collectTime") or ""
 
         # 电池：SOH 优先 batSOH，缺失时回退 batHealth
@@ -158,9 +159,9 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
             _f(yesterday) if yesterday is not None else _f(st.get("yesterMileage"))
         )
 
-        # 充电
-        d["charging"] = _i(st.get("vecChrgingSts")) == 1
-        d["plugged"] = _i(st.get("charging")) == 1
+        # 充电：charging=是否在充；vecChrgingSts=充电枪是否插好（与参考项目字段对齐）
+        d["charging"] = _i(st.get("charging")) == 1
+        d["plugged"] = _i(st.get("vecChrgingSts")) == 1
         d["vec_charge_sts"] = (
             _i(st.get("vecChargeSts")) == 1
             if st.get("vecChargeSts") is not None else None
@@ -168,9 +169,8 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         d["left_charge_time"] = _f(st.get("leftChargeTime"))
         d["charge_power"] = self._estimate_charge_power(st)
 
-        # 门 / 窗 / 尾门。注意两套锁定字段语义相反：
-        #   主锁 doorLockStatus：0=已锁、1=未锁（反向，见 lock.py）；
-        #   分门锁 door{i}LockStatus、尾门锁 tailDoorLockStatus：1=已锁、0=未锁（正向）。
+        # 门 / 窗 / 尾门。锁定字段统一约定：0=已锁、1=未锁
+        # （主锁 doorLockStatus、分门锁 door{i}LockStatus、尾门锁 tailDoorLockStatus 语义一致）。
         d["door_lock"] = _i(st.get("doorLockStatus"))
         d["door_lock_raw"] = st.get("doorLockStatus")
         d["ac_status"] = _i(st.get("acStatus"))
@@ -179,16 +179,17 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         d["trunk_locked"] = None
         for i in range(1, 5):
             d[f"door{i}_open"] = _i(st.get(f"door{i}OpenStatus")) == 1
+            door_lock_raw = st.get(f"door{i}LockStatus")
             d[f"door{i}_locked"] = (
-                _i(st.get(f"door{i}LockStatus")) == 1
-                if st.get(f"door{i}LockStatus") is not None else None
+                _i(door_lock_raw) == 0 if door_lock_raw is not None else None
             )
-            d[f"door{i}_lock_raw"] = st.get(f"door{i}LockStatus")
+            d[f"door{i}_lock_raw"] = door_lock_raw
             d[f"window{i}_open"] = _i(st.get(f"window{i}Status")) == 1
             d[f"window{i}_degree"] = _f(st.get(f"window{i}OpenDegree"))
-        if st.get("tailDoorLockStatus") is not None:
-            d["trunk_locked"] = _i(st.get("tailDoorLockStatus")) == 1
-        d["trunk_lock_raw"] = st.get("tailDoorLockStatus")
+        trunk_lock_raw = st.get("tailDoorLockStatus")
+        if trunk_lock_raw is not None:
+            d["trunk_locked"] = _i(trunk_lock_raw) == 0
+        d["trunk_lock_raw"] = trunk_lock_raw
         d["window_any_open"] = any(d.get(f"window{i}_open") for i in range(1, 5))
 
         # 温度 / 空调
@@ -218,19 +219,30 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         d["light_low_beam"] = str(st.get("lowBeamLight")) == "1"
 
         # 胎压（>100 视为 kPa，转 bar）
-        for pos, val_key, stat_key in (
-            ("lf", "lfTirPrsVal", "lfTirPrStat"),
-            ("rf", "rfTirPrVal", "rfTirPrStat"),
-            ("lr", "lrTirPrVal", "lrTirPrStat"),
-            ("rr", "rrTirPrVal", "rrTirPrStat"),
-        ):
-            v = _f(tire.get(val_key))
+        tire_positions = ("lf", "rf", "lr", "rr")
+        tire_stat_map = {
+            "lf": "lfTirPrStat", "rf": "rfTirPrStat",
+            "lr": "lrTirPrStat", "rr": "rrTirPrStat",
+        }
+        tire_press_map = {
+            "lf": "lfTirPrsVal", "rf": "rfTirPrVal",
+            "lr": "lrTirPrVal", "rr": "rrTirPrVal",
+        }
+        for pos in tire_positions:
+            v = _f(tire.get(tire_press_map[pos]))
             if v is not None and v > 100:
                 v = round(v / 100, 2)
             d[f"tire_pressure_{pos}"] = v
-            stat = tire.get(stat_key)
+            stat = tire.get(tire_stat_map[pos])
             d[f"tire_status_{pos}"] = None if stat is None else str(stat) == "1"
-        d["tire_temp"] = _f(tire.get("tirTemp"))
+
+        # 胎温：接口只回传当前测温轮位（locTirTemp 0=左前 1=右前 2=左后 3=右后）和温度 tirTemp，
+        # 把温度落到对应轮位上，其余轮位保持 None。
+        tire_temp_val = _f(tire.get("tirTemp"))
+        tire_pos = _i(tire.get("locTirTemp"))
+        for idx, pos in enumerate(tire_positions):
+            d[f"tire_temp_{pos}"] = tire_temp_val if tire_pos == idx else None
+        d["tire_temp"] = tire_temp_val
 
         # 诊断：1=正常，0=异常；无数据保持 None，不假装「正常」
         diag_ok = (

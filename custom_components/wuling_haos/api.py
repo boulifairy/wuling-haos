@@ -72,7 +72,7 @@ def encrypt_fields(fields: dict[str, Any]) -> str:
 
 def decrypt_payload(sd: str) -> str:
     """解出 `M<base64>` 密文；二次 gzip 压缩时自动解压。"""
-    s = sd.replace("\/", "/")
+    s = sd.replace("\\/", "/")
     if s.startswith("M"):
         s = s[1:]
     raw = base64.b64decode(s)

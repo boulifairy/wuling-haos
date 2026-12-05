@@ -53,6 +53,7 @@ TIMEOUT = 20
 # ---------------- MQTT ----------------
 # 默认 Broker；凭证接口若返回 brokerUrl 则以返回值为准
 MQTT_BROKER_DEFAULT = "tcp://parkingdata.sgmwcloud.com.cn:1883"
+MQTT_PORT_DEFAULT = 1883             # 明文 TCP 端口
 MQTT_KEEPALIVE = 60                 # 心跳秒数
 MQTT_QOS = 1
 

@@ -1,4 +1,4 @@
-"""车门锁实体。主锁 `doorLockStatus`：0=已锁、1=未锁；分门锁/尾门锁在 coordinator 里按 1=已锁解码。"""
+"""车门锁实体。锁定字段统一约定：0=已锁、1=未锁；分门锁/尾门锁在 coordinator 里解码为布尔。"""
 from __future__ import annotations
 
 from homeassistant.components.lock import LockEntity
