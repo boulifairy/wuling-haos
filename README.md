@@ -1,0 +1,115 @@
+# 五菱/宝骏汽车HA集成（wuling_haos）
+
+面向 Home Assistant 的五菱 / 宝骏车联网集成：手机号 + 密码登录，拉取车辆状态、
+胎压、诊断、里程，并支持门锁 / 车窗 / 尾门 / 空调等远程控车；同时接入车厂
+MQTT 推送通道，状态变化可实时刷新，不必只靠定时轮询。
+
+> 仅用于个人自用接入，不存储、不上传账号密码；凭据只保存在 HA 本地配置条目里。
+
+## 安装
+
+### 手动安装
+
+1. 把仓库里的 `custom_components/wuling_haos` 整个文件夹复制到
+   `/config/custom_components/` 目录下。
+2. 重启 Home Assistant。
+3. 设置 → 设备与服务 → 添加集成 → 搜索「五菱/宝骏汽车HA集成」。
+4. 输入五菱 / 宝骏 App 同一账号的手机号和密码，提交即可。
+
+### HACS（可选）
+
+将本仓库添加到 HACS 自定义仓库，类型选「Integration」，然后在 HACS 里下载并重启。
+
+## 选项
+
+添加条目后，在集成「选项」里可以调整：
+
+- **轮询间隔（秒）**：主车况 REST 轮询周期，默认 60 秒，范围 30–3600。
+- **启用 MQTT 实时推送**：默认开启。关闭后退回纯轮询模式。
+
+## 实体一览
+
+| 类别 | 实体 |
+|---|---|
+| 电池 | 电量、电池健康度 SOH、电池状态、剩余电量 kWh、电压、电流、充电机电流、小电瓶电压、电池温度 avg/min/max |
+| 续航里程 | 纯电续航、燃油续航、油量、总里程、混动里程、平均能耗、在用车天数、昨日里程 |
+| 充电 | 充电中、充电枪已连接、充电状态信号、充电功率、剩余充电时间 |
+| 胎压 | 四路胎压、轮胎温度、四轮胎压报警 |
+| 门窗 | 车门锁（lock）、四门开闭、四门锁状态、四窗开闭、四窗开度、尾门未关、尾门锁、尾门开关 |
+| 灯光 | 前雾灯、左/右转向灯、示廓灯、远光灯、近光灯 |
+| 温度/空调 | 车内温度、空调目标温度、空调当前温度、空调开关 |
+| 车控 | 车窗总开关、寻车、上电授权、立即刷新 |
+| 诊断 | 动力系统、发动机温度、ABS、转向助力、电池电压、电池温度、电池评分、动力评分、CDU 状态 |
+| 其他 | 档位、钥匙状态、动力类型、哨兵模式、车辆位置（GPS，含车牌/颜色/车型属性）、MQTT/混动里程/自动空调等档案标识 |
+
+## MQTT 对接说明
+
+MQTT 通道在集成内自动完成，无需在 HA 里另外配置 MQTT 组件。对接流程：
+
+1. **换取凭据**：REST 调用 `POST /junApi/sgmw/base/mqtt/auth`，请求体 `{"vin": "<车辆VIN>"}`，
+   返回 `data.token`，该 token 同时作为 MQTT 的用户名和密码。
+2. **连接 Broker**：默认 `tcp://parkingdata.sgmwcloud.com.cn:1883`（明文 TCP）；
+   若接口下发 `brokerUrl` 则以返回值为准。ClientID 优先用接口下发值，缺省时按
+   `{vin}_{手机号后4位}` 拼接。
+3. **订阅主题**（QoS 1，心跳 60 秒，断线自动重连）：
+   - `{vin}/prod/sgmw/vehicle/app/status`
+   - `{vin}/prod/sgmw/vehicle/control`
+   - `{vin}/prod/sgmw/vehicle/car_check_authorize/business`
+   - `{vin}/prod/sgmw/vehicle/car_parking_notify/business`
+4. **消息处理**：推送报文可能仍是 `{"sd": "M..."}` 密文，集成先解密再解析；
+   收到推送后触发一次 REST 刷新，实体状态仍以 REST 解码结果为准。
+
+相关参数集中在 `custom_components/wuling_haos/const.py` 的 MQTT 常量里，
+后期更换 Broker 或主题只需改这一处。
+
+## 已知限制
+
+- **能耗统计（月/年 kWh、油耗）未接入**：那套接口走独立网关，需要独立的 appKey/appSecret，
+  未从客户端提取到，不猜测密钥。
+- **部分仪表字段未映射**：电机温度、OBC 温度、车外温度、方向盘角度、踏板、智驾状态、
+  整机上下电、充电指示灯等，在公开资料里查不到对应的原始字段名，待抓到真实报文后补。
+- **空调只做开关**：温度参数在不同车型语义不一致（摄氏度 / 档位 / 固定值），不做温度滑杆。
+- **控车指令不自动重试**：避免重复开锁、重复开尾门。
+- **蓝牙钥匙 / NFC / 无感控车** 属于近场蓝牙握手，服务端接口无法实现，本集成不提供。
+
+## 目录结构
+
+```
+custom_components/wuling_haos/
+├── __init__.py        # 入口：创建 API 客户端与协调器，挂载平台
+├── const.py           # 常量：域名、接口路径、刷新间隔、MQTT 参数
+├── api.py             # REST 客户端：登录、加密、签名、读车况、控车、MQTT 凭据
+├── mqtt.py            # MQTT 连接封装：凭据换取、订阅、消息解析
+├── coordinator.py     # 协调器：轮询 + MQTT 触发刷新 + 报文解码
+├── entity.py          # 实体基类：设备信息与字段读取
+├── config_flow.py     # 配置流：账号密码登录与选项
+├── sensor.py          # 传感器平台
+├── binary_sensor.py   # 二元传感器平台
+├── lock.py            # 车门锁实体
+├── switch.py          # 空调 / 车窗 / 尾门开关
+├── button.py          # 寻车 / 刷新 / 上电授权按钮
+├── device_tracker.py  # 车辆位置实体
+├── manifest.json
+├── strings.json
+└── translations/zh-Hans.json
+```
+
+### 新增一个实体的步骤
+
+1. 在 `coordinator.py` 的 `decode()` 里补解码字段，key 见名知义。
+2. 数值类在 `sensor.py` 的 `SENSORS` 登记；状态类在 `binary_sensor.py` 的 `BINARY` 登记。
+3. 需要控车指令时，在 `api.py` 补对应方法，再到 `switch.py` / `lock.py` / `button.py` 调用。
+
+## 日志排查
+
+设置 → 系统 → 日志，搜索 `wuling_haos`：
+
+- `invalid_auth`：账号密码错误。
+- 「低频接口 xxx 失败」：胎压 / 诊断 / 里程接口路径问题，不影响主数据。
+- 「MQTT 启动失败」：凭据或 Broker 连接问题，集成自动退回纯轮询。
+- 打开 DEBUG 级别后，日志会写入车况 / 诊断 / 胎压的原始报文，可用来核对未映射字段。
+
+## 参考
+
+协议与字段映射参考了以下开源逆向与 HA 项目的公开资料：
+`forhuan/wuling`、`y5000/wuling`、`shanlanCoding/wuling-ha`、`cqrg/hack_baojun_app`。

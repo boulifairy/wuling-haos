@@ -1,0 +1,10 @@
+{
+  "domain": "wuling_haos",
+  "name": "五菱/宝骏汽车HA集成",
+  "codeowners": [],
+  "config_flow": true,
+  "integration_type": "hub",
+  "iot_class": "cloud_push",
+  "requirements": ["paho-mqtt>=1.6.1"],
+  "version": "1.0.0"
+}
