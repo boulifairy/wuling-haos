@@ -6,8 +6,8 @@
 from __future__ import annotations
 
 # 集成在 Home Assistant 中的唯一标识，必须与 custom_components 下的文件夹名一致
-DOMAIN = "wuling_haos"
-TITLE = "五菱/宝骏汽车HA集成"
+DOMAIN = "wuling_car_ha"
+TITLE = "五菱汽车HA集成"
 MANUFACTURER = "上汽通用五菱"
 
 # ---------------- 轮询刷新 ----------------

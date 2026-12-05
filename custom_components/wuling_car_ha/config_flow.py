@@ -1,6 +1,6 @@
 """配置流：手机号 + 密码登录，选项里可调轮询间隔与 MQTT 开关。
 
-账号体系与五菱 / 宝骏 App 一致，同一账号登录不会把 App 顶下线。
+账号体系与五菱 App 一致，同一账号登录不会把 App 顶下线。
 """
 from __future__ import annotations
 

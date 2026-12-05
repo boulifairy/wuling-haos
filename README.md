@@ -1,6 +1,6 @@
-# 五菱/宝骏汽车HA集成（wuling_haos）
+# 五菱汽车HA集成（wuling_car_ha）
 
-面向 Home Assistant 的五菱 / 宝骏车联网集成：手机号 + 密码登录，拉取车辆状态、
+面向 Home Assistant 的五菱车联网集成：手机号 + 密码登录，拉取车辆状态、
 胎压、诊断、里程，并支持门锁 / 车窗 / 尾门 / 空调等远程控车；同时接入车厂
 MQTT 推送通道，状态变化可实时刷新，不必只靠定时轮询。
 
@@ -10,11 +10,11 @@ MQTT 推送通道，状态变化可实时刷新，不必只靠定时轮询。
 
 ### 手动安装
 
-1. 把仓库里的 `custom_components/wuling_haos` 整个文件夹复制到
+1. 把仓库里的 `custom_components/wuling_car_ha` 整个文件夹复制到
    `/config/custom_components/` 目录下。
 2. 重启 Home Assistant。
-3. 设置 → 设备与服务 → 添加集成 → 搜索「五菱/宝骏汽车HA集成」。
-4. 输入五菱 / 宝骏 App 同一账号的手机号和密码，提交即可。
+3. 设置 → 设备与服务 → 添加集成 → 搜索「五菱汽车HA集成」。
+4. 输入五菱 App 同一账号的手机号和密码，提交即可。
 
 ### HACS（可选）
 
@@ -69,7 +69,7 @@ MQTT 通道在集成内自动完成，无需在 HA 里另外配置 MQTT 组件�
 4. **消息处理**：推送报文可能仍是 `{"sd": "M..."}` 密文，集成先解密再解析；
    收到推送后触发一次 REST 刷新，实体状态仍以 REST 解码结果为准。
 
-相关参数集中在 `custom_components/wuling_haos/const.py` 的 MQTT 常量里，
+相关参数集中在 `custom_components/wuling_car_ha/const.py` 的 MQTT 常量里，
 后期更换 Broker 或主题只需改这一处。
 
 ## 已知限制
@@ -85,7 +85,7 @@ MQTT 通道在集成内自动完成，无需在 HA 里另外配置 MQTT 组件�
 ## 目录结构
 
 ```
-custom_components/wuling_haos/
+custom_components/wuling_car_ha/
 ├── __init__.py        # 入口：创建 API 客户端与协调器，挂载平台
 ├── const.py           # 常量：域名、接口路径、刷新间隔、MQTT 参数
 ├── api.py             # REST 客户端：登录、加密、签名、读车况、控车、MQTT 凭据
@@ -113,7 +113,7 @@ custom_components/wuling_haos/
 
 ## 日志排查
 
-设置 → 系统 → 日志，搜索 `wuling_haos`：
+设置 → 系统 → 日志，搜索 `wuling_car_ha`：
 
 - `invalid_auth`：账号密码错误。
 - 「低频接口 xxx 失败」：胎压 / 诊断 / 里程接口路径问题，不影响主数据。

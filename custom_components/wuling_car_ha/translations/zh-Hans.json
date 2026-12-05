@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "添加五菱 / 宝骏车辆",
+        "title": "添加五菱车辆",
         "data": {
           "username": "手机号",
           "password": "密码"

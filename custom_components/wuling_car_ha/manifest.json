@@ -1,6 +1,6 @@
 {
-  "domain": "wuling_haos",
-  "name": "五菱/宝骏汽车HA集成",
+  "domain": "wuling_car_ha",
+  "name": "五菱汽车HA集成",
   "codeowners": [],
   "config_flow": true,
   "integration_type": "hub",
@@ -8,5 +8,5 @@
   "documentation": "https://github.com/boulifairy/wuling-haos",
   "issue_tracker": "https://github.com/boulifairy/wuling-haos/issues",
   "requirements": ["paho-mqtt>=1.6.1"],
-  "version": "1.0.9"
+  "version": "1.1.0"
 }
