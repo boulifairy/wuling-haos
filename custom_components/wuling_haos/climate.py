@@ -54,7 +54,7 @@ class WulingClimate(WulingEntity, ClimateEntity):
     _attr_min_temp = 17
     _attr_max_temp = 33
     _attr_target_temperature_step = 1
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, coordinator: WulingCoordinator) -> None:
         super().__init__(coordinator, "control")
@@ -66,7 +66,7 @@ class WulingClimate(WulingEntity, ClimateEntity):
         # HA 2026 要求这些属性在实例上初始化，协调器刷新时在 _handle_coordinator_update 同步
         self._attr_fan_mode: str | None = None
         self._attr_hvac_mode: HVACMode | None = None
-        self._attr_target_temperature: float | None = None
+        self._attr_native_target_temperature: float | None = None
 
     # ---- 状态回读 ----
 
@@ -74,7 +74,7 @@ class WulingClimate(WulingEntity, ClimateEntity):
     def _handle_coordinator_update(self) -> None:
         """协调器刷新后把回读值同步到 _attr_ 属性，再写 HA 状态。"""
         self._attr_hvac_mode = self.hvac_mode
-        self._attr_target_temperature = self.target_temperature
+        self._attr_native_target_temperature = self.native_target_temperature
         self.async_write_ha_state()
 
     @property
@@ -89,11 +89,11 @@ class WulingClimate(WulingEntity, ClimateEntity):
         return _HVAC_ACTION_MAP.get(self.hvac_mode)
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return self.get("interior_temp")
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         return self.get("ac_target_temp")
 
     @property
@@ -136,7 +136,7 @@ class WulingClimate(WulingEntity, ClimateEntity):
         # AUTO：保持当前目标温度与风量开启
         await self._run(lambda: api.climate_control(
             acc_on_off=1, status=self._status_for_current_mode(),
-            temperature=self.target_temperature,
+            temperature=self.native_target_temperature,
             blower_lvl=self._attr_fan_mode or DEFAULT_FAN,
         ))
 
@@ -153,6 +153,6 @@ class WulingClimate(WulingEntity, ClimateEntity):
         self._attr_fan_mode = fan_mode
         await self._run(lambda: self.coordinator.api.climate_control(
             acc_on_off=1, status=self._status_for_current_mode(),
-            temperature=self.target_temperature,
+            temperature=self.native_target_temperature,
             blower_lvl=fan_mode,
         ))

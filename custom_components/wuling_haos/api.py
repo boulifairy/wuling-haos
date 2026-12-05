@@ -266,6 +266,59 @@ class WulingAPI:
             return data
         raise AuthError("登录态反复失效")
 
+    def _post_plain(self, url: str, fields: dict[str, Any]) -> dict:
+        """明文 JSON POST（openapi 网关口径：请求体直发 JSON，不套 sd 信封）。
+
+        签名头与加密接口保持一致；响应优先按明文 JSON 解析，若仍是 sd 密文则解密兜底。
+        500009（会话失效）自动重登重试一次。
+        """
+        for attempt in (0, 1):
+            headers = self._headers()
+            headers["sgmwsignature"] = hashlib.sha256(
+                (
+                    _canonical_path(url)
+                    + headers["sgmwaccesstoken"]
+                    + headers["sgmwnonce"]
+                    + headers["sgmwtimestamp"]
+                    + const.APP_VERSION
+                ).encode()
+            ).hexdigest()
+
+            try:
+                r = self.session.post(
+                    url, json=fields, headers=headers, timeout=const.TIMEOUT,
+                )
+            except requests.RequestException as e:
+                raise CannotConnect(str(e)) from e
+
+            if not r.text.strip():
+                raise CannotConnect("响应体为空")
+            try:
+                data = r.json()
+            except ValueError:
+                # 个别网关仍可能回 sd 密文，解密兜底
+                try:
+                    data = json.loads(decrypt_body(r.text))
+                except Exception:
+                    raise CannotConnect(f"无法解析响应：{r.text[:120]}")
+
+            code = str(data.get("errorCode") or "0")
+            if code == "500009" and attempt == 0:
+                self.token = ""
+                self.login()
+                continue
+            if data.get("errorCode") is not None and code not in ("0", "None"):
+                _LOGGER.debug(
+                    "凭据接口错误响应：HTTP %s，原文：%s", r.status_code, r.text[:300]
+                )
+                raise WulingError(
+                    data.get("errorMessage") or f"接口返回错误码 {code}"
+                )
+            if data.get("result") is False or data.get("notSuccess") is True:
+                raise WulingError(data.get("errorMessage") or "指令未被执行")
+            return data
+        raise AuthError("登录态反复失效")
+
     def _read(self, path: str, fields: dict[str, Any] | None = None) -> dict:
         """读接口：主前缀失败时换 junApi 前缀重试一次。"""
         try:
@@ -308,21 +361,38 @@ class WulingAPI:
 
     # ---- MQTT 凭据 ----
 
+    @staticmethod
+    def _pick(data: dict[str, Any], *names: str) -> str:
+        """按候选字段名依次取值，空串/None 视为未下发。"""
+        for name in names:
+            value = data.get(name)
+            if value not in (None, ""):
+                return str(value)
+        return ""
+
     def get_mqtt_auth(self) -> dict[str, str]:
         """换取 MQTT 连接凭据。
 
-        返回字典可能包含：broker、client_id、username、password、token。
+        openapi 网关收明文 JSON（不套 sd 信封），响应明文 JSON、密文兜底解析。
         实测服务端返回 `data.token`；该 token 同时用作 MQTT 的用户名和密码。
-        其它字段若服务端下发则优先采用，否则用本地默认值兜底。
+        各字段保留多组别名兜底，未下发时用本地默认值拼接。
         """
-        d = self._post(const.OPENAPI_BASE + const.MQTT_AUTH_PATH, {"vin": self.vin})
+        url = const.OPENAPI_BASE + const.MQTT_AUTH_PATH
+        _LOGGER.debug("请求 MQTT 凭据接口：%s，VIN=%s", const.MQTT_AUTH_PATH, self.vin)
+        d = self._post_plain(url, {"vin": self.vin})
         data = d.get("data") or {}
-        token = data.get("token") or ""
+        token = self._pick(data, "token", "accessToken")
         auth = {
-            "broker": data.get("brokerUrl") or data.get("broker") or const.MQTT_BROKER_DEFAULT,
-            "client_id": data.get("clientId") or data.get("clientIdentifier") or "",
-            "username": data.get("username") or token,
-            "password": data.get("password") or token,
+            "broker": self._pick(data, "brokerUrl", "broker") or const.MQTT_BROKER_DEFAULT,
+            "client_id": self._pick(
+                data, "clientId", "client_id", "mqttClientId", "mqtt_client_id", "clientIdentifier"
+            ),
+            "username": self._pick(
+                data, "username", "mqttUser", "mqttUsername", "user", "userName", "mqtt_user"
+            ) or token,
+            "password": self._pick(
+                data, "password", "mqttPwd", "mqttPassword", "pwd", "pass", "mqtt_pwd"
+            ) or token,
             "token": token,
         }
         # 诊断日志：只记字段名与脱敏后的取值，便于定位凭据层是否取到值

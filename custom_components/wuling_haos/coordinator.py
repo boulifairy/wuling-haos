@@ -64,7 +64,7 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
             self._mqtt = WulingMqttClient(self.api, self._handle_push)
             await self.hass.async_add_executor_job(self._mqtt.start)
         except Exception as err:  # MQTT 凭据 / 连接失败都不应阻断集成
-            _LOGGER.warning("MQTT 启动失败，退回纯轮询：%s", err)
+            _LOGGER.exception("MQTT 启动失败，退回纯轮询：%s", err)
             self._mqtt = None
 
     async def async_shutdown(self) -> None:

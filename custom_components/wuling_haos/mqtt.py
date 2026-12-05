@@ -54,7 +54,13 @@ class WulingMqttClient:
 
         self._topics = [t.format(vin=vin) for t in const.MQTT_TOPIC_TEMPLATES]
 
-        client = mqtt.Client(client_id=client_id, clean_session=True)
+        # paho 2.x 要求显式声明回调 API 版本；1.x 没有 CallbackAPIVersion，走兜底构造
+        try:
+            client = mqtt.Client(
+                mqtt.CallbackAPIVersion.VERSION1, client_id=client_id, clean_session=True
+            )
+        except AttributeError:
+            client = mqtt.Client(client_id=client_id, clean_session=True)
         client.username_pw_set(username=auth["username"], password=auth["password"])
         client.on_connect = self._on_connect
         client.on_subscribe = self._on_subscribe
