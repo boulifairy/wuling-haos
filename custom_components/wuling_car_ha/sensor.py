@@ -1,10 +1,12 @@
 """传感器平台：电池 / 续航 / 里程 / 温度 / 充电 / 胎压 / 诊断 / 档位等。
 
 新增数值类实体时：先在 coordinator.decode 里补解码字段，再在下方 SENSORS 登记一条 Desc。
-``group`` 决定实体挂到哪个子设备；``obj_id`` 带方位序号，固定设备页内排列顺序。
+``group`` 只用于实体 ID 后缀（保证 ID 唯一），所有实体仍挂同一台主设备；
+``obj_id`` 固定实体在设备页内的排列顺序。
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from homeassistant.components.sensor import (
@@ -32,6 +34,8 @@ from . import const
 from .coordinator import WulingCoordinator
 from .entity import WulingEntity
 
+_LOGGER = logging.getLogger(__name__)
+
 DIAG = EntityCategory.DIAGNOSTIC
 
 
@@ -53,7 +57,7 @@ SENSORS: tuple[Desc, ...] = (
     Desc("battery", "电量", PERCENTAGE, SensorDeviceClass.BATTERY,
          SensorStateClass.MEASUREMENT, "mdi:battery", None, "main", "01_battery"),
     Desc("left_battery_power", "剩余电量", UnitOfEnergy.KILO_WATT_HOUR,
-         SensorDeviceClass.ENERGY, SensorStateClass.MEASUREMENT,
+         None, SensorStateClass.MEASUREMENT,
          "mdi:battery-charging", None, "main", "02_left_battery_power"),
     Desc("left_mileage", "纯电续航", UnitOfLength.KILOMETERS,
          SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT,
@@ -138,43 +142,43 @@ SENSORS: tuple[Desc, ...] = (
     Desc("mqtt_last_push", "最近推送时间", None, SensorDeviceClass.TIMESTAMP, None,
          "mdi:clock-check-mark", DIAG, "diagnostic", "07_mqtt_last_push"),
 
-    # ---- 轮胎系统：左前 1、右前 2、左后 3、右后 4 ----
+    # ---- 轮胎系统：左前 / 右前 / 左后 / 右后 ----
     Desc("tire_temp", "当前测温胎温", UnitOfTemperature.CELSIUS,
          SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT,
          "mdi:tire", None, "tire", "00_tire_temp"),
-    Desc("tire_pressure_lf", "1 左前胎压", UnitOfPressure.BAR,
+    Desc("tire_pressure_lf", "左前胎压", UnitOfPressure.BAR,
          SensorDeviceClass.PRESSURE, SensorStateClass.MEASUREMENT,
          "mdi:car-tire-alert", None, "tire", "01_pressure_lf"),
-    Desc("tire_temp_lf", "1 左前胎温", UnitOfTemperature.CELSIUS,
+    Desc("tire_temp_lf", "左前胎温", UnitOfTemperature.CELSIUS,
          SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT,
          "mdi:tire", None, "tire", "01_temp_lf"),
-    Desc("tire_pressure_rf", "2 右前胎压", UnitOfPressure.BAR,
+    Desc("tire_pressure_rf", "右前胎压", UnitOfPressure.BAR,
          SensorDeviceClass.PRESSURE, SensorStateClass.MEASUREMENT,
          "mdi:car-tire-alert", None, "tire", "02_pressure_rf"),
-    Desc("tire_temp_rf", "2 右前胎温", UnitOfTemperature.CELSIUS,
+    Desc("tire_temp_rf", "右前胎温", UnitOfTemperature.CELSIUS,
          SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT,
          "mdi:tire", None, "tire", "02_temp_rf"),
-    Desc("tire_pressure_lr", "3 左后胎压", UnitOfPressure.BAR,
+    Desc("tire_pressure_lr", "左后胎压", UnitOfPressure.BAR,
          SensorDeviceClass.PRESSURE, SensorStateClass.MEASUREMENT,
          "mdi:car-tire-alert", None, "tire", "03_pressure_lr"),
-    Desc("tire_temp_lr", "3 左后胎温", UnitOfTemperature.CELSIUS,
+    Desc("tire_temp_lr", "左后胎温", UnitOfTemperature.CELSIUS,
          SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT,
          "mdi:tire", None, "tire", "03_temp_lr"),
-    Desc("tire_pressure_rr", "4 右后胎压", UnitOfPressure.BAR,
+    Desc("tire_pressure_rr", "右后胎压", UnitOfPressure.BAR,
          SensorDeviceClass.PRESSURE, SensorStateClass.MEASUREMENT,
          "mdi:car-tire-alert", None, "tire", "04_pressure_rr"),
-    Desc("tire_temp_rr", "4 右后胎温", UnitOfTemperature.CELSIUS,
+    Desc("tire_temp_rr", "右后胎温", UnitOfTemperature.CELSIUS,
          SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT,
          "mdi:tire", None, "tire", "04_temp_rr"),
 
     # ---- 车窗系统：开度 ----
-    Desc("window1_degree", "1 左前车窗开度", PERCENTAGE, None,
+    Desc("window1_degree", "左前车窗开度", PERCENTAGE, None,
          SensorStateClass.MEASUREMENT, "mdi:car-door", None, "window", "01_degree"),
-    Desc("window2_degree", "2 右前车窗开度", PERCENTAGE, None,
+    Desc("window2_degree", "右前车窗开度", PERCENTAGE, None,
          SensorStateClass.MEASUREMENT, "mdi:car-door", None, "window", "02_degree"),
-    Desc("window3_degree", "3 左后车窗开度", PERCENTAGE, None,
+    Desc("window3_degree", "左后车窗开度", PERCENTAGE, None,
          SensorStateClass.MEASUREMENT, "mdi:car-door", None, "window", "03_degree"),
-    Desc("window4_degree", "4 右后车窗开度", PERCENTAGE, None,
+    Desc("window4_degree", "右后车窗开度", PERCENTAGE, None,
          SensorStateClass.MEASUREMENT, "mdi:car-door", None, "window", "04_degree"),
 )
 
@@ -183,7 +187,10 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator: WulingCoordinator = hass.data[const.DOMAIN][entry.entry_id]
-    async_add_entities(WulingSensor(coordinator, d) for d in SENSORS)
+    entities = [WulingSensor(coordinator, d) for d in SENSORS]
+    _LOGGER.debug("传感器平台挂载 %d 个实体：%s", len(entities),
+                  [e.entity_id for e in entities])
+    async_add_entities(entities)
 
 
 class WulingSensor(WulingEntity, SensorEntity):

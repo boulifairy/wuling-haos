@@ -5,10 +5,12 @@
   ``problem_raw=True`` 的实体解码值已经是「故障=1」，直接展示，不再取反。
 - LOCK 类：HA 约定 on=已解锁、off=已锁定，与解码值「True=已锁」方向相反，需要取反。
 
-``group`` 决定实体挂到哪个子设备；``obj_id`` 带方位序号，固定排列顺序。
+``group`` 只用于实体 ID 后缀（保证 ID 唯一），所有实体仍挂同一台主设备；
+``obj_id`` 固定实体在设备页内的排列顺序。
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from homeassistant.components.binary_sensor import (
@@ -23,6 +25,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import const
 from .coordinator import WulingCoordinator
 from .entity import WulingEntity
+
+_LOGGER = logging.getLogger(__name__)
 
 DIAG = EntityCategory.DIAGNOSTIC
 
@@ -49,24 +53,24 @@ BINARY: tuple[Desc, ...] = (
     Desc("sentry_mode", "哨兵模式", None, "mdi:shield-car",
          None, False, "main", "03_sentry_mode"),
 
-    # ---- 车门系统：左前 1、右前 2、左后 3、右后 4；尾门收尾 ----
+    # ---- 车门系统：左前 / 右前 / 左后 / 右后；尾门收尾 ----
     Desc("door_any_open", "车门未关", BinarySensorDeviceClass.DOOR, None,
          None, False, "door", "00_any_open"),
-    Desc("door1_open", "1 左前门", BinarySensorDeviceClass.DOOR, None,
+    Desc("door1_open", "左前门", BinarySensorDeviceClass.DOOR, None,
          None, False, "door", "01_open"),
-    Desc("door1_locked", "1 左前门锁", BinarySensorDeviceClass.LOCK, None,
+    Desc("door1_locked", "左前门锁", BinarySensorDeviceClass.LOCK, None,
          None, False, "door", "01_lock"),
-    Desc("door2_open", "2 右前门", BinarySensorDeviceClass.DOOR, None,
+    Desc("door2_open", "右前门", BinarySensorDeviceClass.DOOR, None,
          None, False, "door", "02_open"),
-    Desc("door2_locked", "2 右前门锁", BinarySensorDeviceClass.LOCK, None,
+    Desc("door2_locked", "右前门锁", BinarySensorDeviceClass.LOCK, None,
          None, False, "door", "02_lock"),
-    Desc("door3_open", "3 左后门", BinarySensorDeviceClass.DOOR, None,
+    Desc("door3_open", "左后门", BinarySensorDeviceClass.DOOR, None,
          None, False, "door", "03_open"),
-    Desc("door3_locked", "3 左后门锁", BinarySensorDeviceClass.LOCK, None,
+    Desc("door3_locked", "左后门锁", BinarySensorDeviceClass.LOCK, None,
          None, False, "door", "03_lock"),
-    Desc("door4_open", "4 右后门", BinarySensorDeviceClass.DOOR, None,
+    Desc("door4_open", "右后门", BinarySensorDeviceClass.DOOR, None,
          None, False, "door", "04_open"),
-    Desc("door4_locked", "4 右后门锁", BinarySensorDeviceClass.LOCK, None,
+    Desc("door4_locked", "右后门锁", BinarySensorDeviceClass.LOCK, None,
          None, False, "door", "04_lock"),
     Desc("trunk_open", "尾门未关", BinarySensorDeviceClass.DOOR, "mdi:car-back",
          None, False, "door", "90_trunk_open"),
@@ -76,13 +80,13 @@ BINARY: tuple[Desc, ...] = (
     # ---- 车窗系统 ----
     Desc("window_any_open", "车窗未关", BinarySensorDeviceClass.WINDOW, None,
          None, False, "window", "00_any_open"),
-    Desc("window1_open", "1 左前窗", BinarySensorDeviceClass.WINDOW, None,
+    Desc("window1_open", "左前窗", BinarySensorDeviceClass.WINDOW, None,
          None, False, "window", "01_open"),
-    Desc("window2_open", "2 右前窗", BinarySensorDeviceClass.WINDOW, None,
+    Desc("window2_open", "右前窗", BinarySensorDeviceClass.WINDOW, None,
          None, False, "window", "02_open"),
-    Desc("window3_open", "3 左后窗", BinarySensorDeviceClass.WINDOW, None,
+    Desc("window3_open", "左后窗", BinarySensorDeviceClass.WINDOW, None,
          None, False, "window", "03_open"),
-    Desc("window4_open", "4 右后窗", BinarySensorDeviceClass.WINDOW, None,
+    Desc("window4_open", "右后窗", BinarySensorDeviceClass.WINDOW, None,
          None, False, "window", "04_open"),
 
     # ---- 灯光系统 ----
@@ -100,13 +104,13 @@ BINARY: tuple[Desc, ...] = (
          "mdi:car-light-dimmed", None, False, "light", "06_low_beam"),
 
     # ---- 轮胎系统：胎压报警 ----
-    Desc("tire_status_lf", "1 左前胎压报警", BinarySensorDeviceClass.PROBLEM,
+    Desc("tire_status_lf", "左前胎压报警", BinarySensorDeviceClass.PROBLEM,
          "mdi:car-tire-alert", None, True, "tire", "01_status_lf"),
-    Desc("tire_status_rf", "2 右前胎压报警", BinarySensorDeviceClass.PROBLEM,
+    Desc("tire_status_rf", "右前胎压报警", BinarySensorDeviceClass.PROBLEM,
          "mdi:car-tire-alert", None, True, "tire", "02_status_rf"),
-    Desc("tire_status_lr", "3 左后胎压报警", BinarySensorDeviceClass.PROBLEM,
+    Desc("tire_status_lr", "左后胎压报警", BinarySensorDeviceClass.PROBLEM,
          "mdi:car-tire-alert", None, True, "tire", "03_status_lr"),
-    Desc("tire_status_rr", "4 右后胎压报警", BinarySensorDeviceClass.PROBLEM,
+    Desc("tire_status_rr", "右后胎压报警", BinarySensorDeviceClass.PROBLEM,
          "mdi:car-tire-alert", None, True, "tire", "04_status_rr"),
 
     # ---- 自检诊断 ----
@@ -141,7 +145,10 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator: WulingCoordinator = hass.data[const.DOMAIN][entry.entry_id]
-    async_add_entities(WulingBinary(coordinator, d) for d in BINARY)
+    entities = [WulingBinary(coordinator, d) for d in BINARY]
+    _LOGGER.debug("二元传感器平台挂载 %d 个实体：%s", len(entities),
+                  [e.entity_id for e in entities])
+    async_add_entities(entities)
 
 
 class WulingBinary(WulingEntity, BinarySensorEntity):

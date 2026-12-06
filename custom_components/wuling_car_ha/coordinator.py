@@ -88,7 +88,8 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
     @callback
     def _handle_push(self, topic: str, payload: dict[str, Any]) -> None:
         """MQTT 消息回调（paho 线程）：记录报文后异步触发一次刷新。"""
-        _LOGGER.debug("收到 MQTT 推送 [%s]：%s", topic, payload)
+        _LOGGER.debug("收到 MQTT 推送 [%s]，解析字段：%s", topic, sorted(payload.keys()))
+        _LOGGER.debug("推送报文内容：%s", payload)
         self._mqtt_push_count += 1
         self._mqtt_last_push = datetime.now(timezone.utc)
         self.hass.async_create_task(self.async_request_refresh())
@@ -118,6 +119,13 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         _LOGGER.debug("车况原始报文：%s", main.get("status"))
         _LOGGER.debug("诊断原始报文：%s", self._slow.get("check"))
         _LOGGER.debug("胎压原始报文：%s", self._slow.get("tire"))
+        # 解码明细逐字段打出，实体状态对不上时可直接在这里核对原始取值
+        non_none = sum(v is not None for v in decoded.values())
+        _LOGGER.debug(
+            "车况刷新完成：VIN=%s，解码字段 %d 个，有效（非空）%d 个",
+            decoded.get("vin") or self.api.vin, len(decoded), non_none,
+        )
+        _LOGGER.debug("解码后字段明细：%s", decoded)
         return decoded
 
     async def _async_update_data(self) -> dict:
