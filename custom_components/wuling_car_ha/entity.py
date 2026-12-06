@@ -26,15 +26,17 @@ from . import const
 from .coordinator import WulingCoordinator
 
 # 子设备分组名 → 后缀标识 / 中文显示名
+# 显示名带两位序号前缀，固定设备页排列顺序：主设备 → 远程车控 → 动力与电池 →
+# 车门 → 车窗 → 灯光 → 轮胎 → 自检诊断；后缀只用于实体 ID，不随序号变化。
 GROUPS: dict[str, tuple[str, str]] = {
     "main": ("", "车辆"),
-    "control": ("control", "远程车控"),
-    "door": ("door", "车门系统"),
-    "window": ("window", "车窗系统"),
-    "light": ("light", "灯光系统"),
-    "tire": ("tire", "轮胎系统"),
-    "battery": ("battery", "动力与电池"),
-    "diagnostic": ("diagnostic", "自检诊断"),
+    "control": ("control", "02 远程车控"),
+    "battery": ("battery", "03 动力与电池"),
+    "door": ("door", "04 车门系统"),
+    "window": ("window", "05 车窗系统"),
+    "light": ("light", "06 灯光系统"),
+    "tire": ("tire", "07 轮胎系统"),
+    "diagnostic": ("diagnostic", "08 自检诊断"),
 }
 
 

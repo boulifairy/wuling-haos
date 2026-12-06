@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -52,6 +52,19 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
         self._mqtt: WulingMqttClient | None = None
         self._last_slow = datetime.min
         self._slow: dict[str, Any] = {}
+        # MQTT 推送计数与最近推送时间（内存态，重启后归零；仅用于诊断链路是否在收推送）
+        self._mqtt_push_count = 0
+        self._mqtt_last_push: datetime | None = None
+
+    @property
+    def mqtt_push_count(self) -> int:
+        """本次运行以来收到的 MQTT 推送条数。"""
+        return self._mqtt_push_count
+
+    @property
+    def mqtt_last_push(self) -> datetime | None:
+        """最近一次 MQTT 推送的本地时间，未收到过推送则为 None。"""
+        return self._mqtt_last_push
 
     # ---------------- 生命周期 ----------------
 
@@ -76,6 +89,8 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
     def _handle_push(self, topic: str, payload: dict[str, Any]) -> None:
         """MQTT 消息回调（paho 线程）：记录报文后异步触发一次刷新。"""
         _LOGGER.debug("收到 MQTT 推送 [%s]：%s", topic, payload)
+        self._mqtt_push_count += 1
+        self._mqtt_last_push = datetime.now(timezone.utc)
         self.hass.async_create_task(self.async_request_refresh())
 
     # ---------------- 数据拉取 ----------------
