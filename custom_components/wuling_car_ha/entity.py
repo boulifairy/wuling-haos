@@ -3,6 +3,9 @@
 所有实体统一挂在主设备（车辆）下，不再建功能子设备；分组只用于归类与图标，
 不拼进实体 ID，也不出现在设备显示名里。方位类实体的名称用纯方位词
 （左前 / 右前 / 左后 / 右后），不带编号数字。
+
+实体 ID 里的车辆前缀只取 VIN 前 6 位 + 后 6 位（中段隐藏，保护隐私）；
+注册表锚点 unique_id 与设备标识仍保留完整 VIN，不随前缀缩短而变动。
 """
 from __future__ import annotations
 
@@ -52,7 +55,7 @@ class WulingEntity(CoordinatorEntity[WulingCoordinator]):
         car_name = info.get("car_name") or "五菱车控"
         model = info.get("car_type") or "车辆"
 
-        # 全部实体挂同一台主设备；分组后缀只保留给实体 ID 使用
+        # 全部实体挂同一台主设备；设备 identifiers / 序列号用完整 VIN（稳定锚点）
         identifiers = {(const.DOMAIN, self._vin)}
 
         self._attr_device_info = DeviceInfo(
@@ -64,12 +67,31 @@ class WulingEntity(CoordinatorEntity[WulingCoordinator]):
         )
 
     def assign_entity_id(self, platform: str, key: str) -> None:
-        """实体 ID = ``{平台}.{vin}_{语义key}``。
+        """实体 ID = ``{平台}.{短VIN前缀}_{语义key}``。
 
-        分组（door/window/light/…）只用于归类、图标与界面排列，不拼进 ID；
-        语义 key 在平台内保证唯一，对齐 y5000 / shanlan 参考项目，便于多项目迁移整合。
+        短前缀 = VIN 前 6 位 + 后 6 位（中段隐藏），对齐 y5000 / shanlan
+        参考项目；分组（door/window/light/…）只用于归类、图标与界面排列，
+        不拼进 ID，语义 key 在平台内保证唯一。
+
+        注意：这里只缩短出现在 entity_id / 自动化 YAML / 日志里的明文前缀；
+        unique_id 与设备 identifiers 仍用完整 VIN 作为稳定锚点，历史数据
+        与设备绑定不会因前缀缩短而重建。
         """
-        self.entity_id = f"{platform}.{self._vin.lower()}_{key}"
+        self.entity_id = f"{platform}.{self._vin_sort}_{key}"
+
+    @property
+    def _vin_sort(self) -> str:
+        """实体 ID 用的短前缀：``前6位_后6位``，中段隐藏。
+
+        标准 VIN 为 17 位；长度不足 12 位时前后会重叠，此时回退完整小写 VIN；
+        无 VIN 时回退到集成域名，避免拼出空前缀。
+        """
+        vin = (self._vin or "").lower()
+        if len(vin) >= 12:
+            return f"{vin[:6]}_{vin[-6:]}"
+        if vin:
+            return vin
+        return const.DOMAIN
 
     @property
     def data(self) -> dict[str, Any]:
