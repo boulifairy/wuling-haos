@@ -400,16 +400,27 @@ class WulingAPI:
         except (TypeError, ValueError):
             return str(payload)[:500]
 
+    @staticmethod
+    def _md5_hex(text: str) -> str:
+        """小写十六进制 MD5，对齐 App 的 MessageDigest 派生。"""
+        return hashlib.md5(text.encode("utf-8")).hexdigest()
+
     def get_mqtt_auth(self) -> dict[str, str]:
         """换取 MQTT 连接凭据。
 
         openapi 网关收明文 JSON（不套 sd 信封），响应明文 JSON、密文兜底解析。
-        实测服务端返回 `data.token`；该 token 同时用作 MQTT 的用户名和密码。
-        各字段保留多组别名兜底，未下发时用本地默认值拼接。
+        服务端只下发车辆级 `data.token`，用户名 / 密码 / ClientID 由客户端按
+        App（MqttCredentialDeriver）同一套规则本地派生：
+
+        - ClientID  = `{vin}_{手机号后4位}`
+        - 用户名    = `MD5(vin 前 6 位 + token)`
+        - 密码      = `MD5(ClientID 后 6 位 + token)`
+
+        接口若显式下发了对应字段，优先使用下发值；否则走上面的派生规则。
         """
         url = const.OPENAPI_BASE + const.MQTT_AUTH_PATH
         _LOGGER.debug("请求 MQTT 凭据接口：%s，VIN=%s", const.MQTT_AUTH_PATH, self.vin)
-        d = self._post_plain(url, {"vin": self.vin})
+        d = self._post_plain(url, {"vin": self.vin, "type": 3})
         data = d.get("data") or {}
         token = self._pick(data, "token", "accessToken")
         raw_username = self._pick(
@@ -421,12 +432,20 @@ class WulingAPI:
         raw_client_id = self._pick(
             data, "clientId", "client_id", "mqttClientId", "mqtt_client_id", "clientIdentifier"
         )
+
+        mobile_tail = (self.mobile or "")[-4:]
+        client_id = raw_client_id or f"{self.vin}_{mobile_tail}"
+        username = raw_username or (
+            self._md5_hex(self.vin[:6] + token) if token else ""
+        )
+        password = raw_password or (
+            self._md5_hex(client_id[-6:] + token) if token else ""
+        )
         auth = {
             "broker": self._pick(data, "brokerUrl", "broker") or const.MQTT_BROKER_DEFAULT,
-            "client_id": raw_client_id,
-            # 响应未单独下发用户名 / 密码时，按公开参考实现统一回退用 token
-            "username": raw_username or token,
-            "password": raw_password or token,
+            "client_id": client_id,
+            "username": username,
+            "password": password,
             "token": token,
         }
         # 诊断日志：只记字段名与脱敏后的取值，并标注哪些字段是接口显式下发的，

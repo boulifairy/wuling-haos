@@ -2,7 +2,9 @@
 
 对接流程（与 App 行为一致）：
 
-1. 先调 REST 接口 `POST /base/mqtt/auth`，用 VIN 换取 MQTT 凭据（token 同时作用户名/密码）。
+1. 先调 REST 接口 `POST /base/mqtt/auth`（body `{"vin": ..., "type": 3}`）换取车辆级 token；
+   用户名 / 密码 / ClientID 由客户端按 App 同一规则派生：
+   ClientID=`{vin}_{手机号后4位}`，用户名=`MD5(vin前6位+token)`，密码=`MD5(ClientID后6位+token)`。
 2. 连接默认 Broker `tcp://parkingdata.sgmwcloud.com.cn:1883`（明文 TCP），
    ClientID 优先用接口下发值，缺省时按 `{vin}_{手机号后4位}` 拼接。
    协议版本对齐官方 App 的 HiveMQ Mqtt3 客户端，使用 MQTT 3.1.1。
