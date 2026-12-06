@@ -132,6 +132,11 @@ SENSORS: tuple[Desc, ...] = (
     # 登录账号取自集成配置（api.mobile），不走车况报文；密码不在任何实体中展示
     Desc("account", "登录账号", None, None, None, "mdi:account",
          DIAG, "diagnostic", "05_account"),
+    # MQTT 推送链路诊断：计数与最近推送时间，取自协调器内存态，不走轮询报文
+    Desc("mqtt_push_count", "推送条数", None, None, SensorStateClass.TOTAL_INCREASING,
+         "mdi:message-multiple", DIAG, "diagnostic", "06_mqtt_push_count"),
+    Desc("mqtt_last_push", "最近推送时间", None, SensorDeviceClass.TIMESTAMP, None,
+         "mdi:clock-check-mark", DIAG, "diagnostic", "07_mqtt_last_push"),
 
     # ---- 轮胎系统：左前 1、右前 2、左后 3、右后 4 ----
     Desc("tire_temp", "当前测温胎温", UnitOfTemperature.CELSIUS,
@@ -200,4 +205,9 @@ class WulingSensor(WulingEntity, SensorEntity):
         # 登录账号取自集成配置，不依赖轮询报文
         if self.desc.key == "account":
             return self.coordinator.api.mobile
+        # MQTT 推送计数 / 最近推送时间取自协调器内存态
+        if self.desc.key == "mqtt_push_count":
+            return self.coordinator.mqtt_push_count
+        if self.desc.key == "mqtt_last_push":
+            return self.coordinator.mqtt_last_push
         return self.get(self.desc.key)
