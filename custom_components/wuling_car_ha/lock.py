@@ -31,7 +31,7 @@ class WulingLock(WulingEntity, LockEntity):
     def __init__(self, coordinator: WulingCoordinator) -> None:
         super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_door_lock"
-        self.assign_entity_id("lock", "01_door_lock")
+        self.assign_entity_id("lock", "door_lock")
 
     @property
     def is_locked(self) -> bool | None:

@@ -54,7 +54,7 @@ class WulingWindowSwitch(_BaseSwitch):
     def __init__(self, coordinator: WulingCoordinator) -> None:
         super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_window"
-        self.assign_entity_id("switch", "03_window")
+        self.assign_entity_id("switch", "window")
 
     @property
     def is_on(self) -> bool | None:
@@ -79,7 +79,7 @@ class WulingTailgateSwitch(_BaseSwitch):
     def __init__(self, coordinator: WulingCoordinator) -> None:
         super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_tailgate"
-        self.assign_entity_id("switch", "04_tailgate")
+        self.assign_entity_id("switch", "tailgate")
 
     @property
     def is_on(self) -> bool | None:

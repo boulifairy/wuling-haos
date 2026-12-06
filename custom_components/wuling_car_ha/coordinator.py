@@ -227,6 +227,9 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
             str(st.get("autoGearStatus") or ""), None)
         d["key_status"] = {"0": "无钥匙", "1": "已连接", "2": "已启动"}.get(
             str(st.get("keyStatus") or ""), None)
+        # physicsEngine 码表：1=纯电，2/3/4=混动/插混，5=氢燃料；其余归 unknown（保守，不据此删实体）
+        d["_powertrain"] = {1: "ev", 2: "hev", 3: "hev", 4: "hev", 5: "fcev"}.get(
+            _i(info.get("physicsEngine")), "unknown")
         d["energy_kind"] = {
             1: "纯电", 2: "混动", 3: "插混", 4: "插混", 5: "氢燃料"
         }.get(_i(info.get("physicsEngine")), "未知")
@@ -289,12 +292,18 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
                 d[key] = None
             d["battery_score"] = d["engine_score"] = d["cdu_state"] = None
 
-        # 车辆档案扩展标识（统一转成布尔或 None）
-        for flag in (
-            "has_more_car", "finish_bind", "is_auth_identity",
-            "support_mqtt", "support_hybrid_mileage", "support_auto_air",
-        ):
-            raw = info.get(flag)
+        # 车辆档案扩展标识（统一转成布尔或 None）。
+        # 报文 info 里是驼峰键（finishBind / supportMqtt …），这里显式映射，避免按蛇形键取不到值。
+        info_flags = (
+            ("has_more_car", "hasMoreCar"),
+            ("finish_bind", "finishBind"),
+            ("is_auth_identity", "isAuthIdentity"),
+            ("support_mqtt", "supportMqtt"),
+            ("support_hybrid_mileage", "supportHybridMileage"),
+            ("support_auto_air", "supportAutoAir"),
+        )
+        for flag, raw_key in info_flags:
+            raw = info.get(raw_key)
             d[flag] = None if raw is None else str(raw) in ("1", "true", "True", "yes", "Y")
 
         # 位置：0,0 视为没有定位
@@ -321,3 +330,8 @@ class WulingCoordinator(DataUpdateCoordinator[dict]):
     @property
     def vin(self) -> str:
         return (self.data or {}).get("vin") or self.api.vin
+
+    @property
+    def powertrain(self) -> str:
+        """动力大类：ev 纯电 / hev 混动（含插混）/ fcev 氢燃料 / unknown 未知。"""
+        return (self.data or {}).get("_powertrain", "unknown")

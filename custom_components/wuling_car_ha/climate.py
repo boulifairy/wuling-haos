@@ -65,7 +65,7 @@ class WulingClimate(WulingEntity, ClimateEntity):
     def __init__(self, coordinator: WulingCoordinator) -> None:
         super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_climate"
-        self.assign_entity_id("climate", "02_climate")
+        self.assign_entity_id("climate", "climate")
         self._attr_supported_features = (
             ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.FAN_MODE
         )

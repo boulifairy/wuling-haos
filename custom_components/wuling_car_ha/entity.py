@@ -1,7 +1,7 @@
 """实体基类：共享设备信息与字段读取。
 
-所有实体统一挂在主设备（车辆）下，不再建功能子设备；分组后缀只用于保证
-实体 ID 平台内唯一，不出现在设备显示名里。方位类实体的名称用纯方位词
+所有实体统一挂在主设备（车辆）下，不再建功能子设备；分组只用于归类与图标，
+不拼进实体 ID，也不出现在设备显示名里。方位类实体的名称用纯方位词
 （左前 / 右前 / 左后 / 右后），不带编号数字。
 """
 from __future__ import annotations
@@ -14,16 +14,30 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import const
 from .coordinator import WulingCoordinator
 
-# 分组 → 实体 ID 后缀标识（仅用于 ID 唯一性，不参与设备命名）
-GROUPS: dict[str, tuple[str, str]] = {
-    "main": ("", "车辆"),
-    "control": ("control", "远程车控"),
-    "door": ("door", "车门系统"),
-    "window": ("window", "车窗系统"),
-    "light": ("light", "灯光系统"),
-    "tire": ("tire", "轮胎系统"),
-    "battery": ("battery", "动力与电池"),
-    "diagnostic": ("diagnostic", "自检诊断"),
+# 按动力类型挂载实体：纯电（ev）不挂燃油/混动专属实体；
+# 混动（hev）两类都保留；车型判不出（unknown）时全部保留，避免误删。
+# 注：纯油车的 physicsEngine 码值尚未抓到实测报文，反向隐藏（油车藏电池实体）暂不做。
+_FUEL_KEYS = {"left_mileage_oil", "oil_level"}   # 燃油相关：纯电车上长期为 0
+_HEV_KEYS = {"hybrid_mileage", "support_hybrid_mileage"}  # 混动里程及其开关：仅混动/插混有意义
+
+
+def entity_visible(key: str, powertrain: str) -> bool:
+    """根据动力大类判断该实体是否挂载到当前车辆。"""
+    if powertrain == "ev" and key in (_FUEL_KEYS | _HEV_KEYS):
+        return False
+    return True
+
+
+# 分组 → 中文归类名；仅用于界面归类 / 图标参考，不拼进实体 ID，也不参与设备命名。
+GROUPS: dict[str, str] = {
+    "main": "车辆",
+    "control": "远程车控",
+    "door": "车门系统",
+    "window": "车窗系统",
+    "light": "灯光系统",
+    "tire": "轮胎系统",
+    "battery": "动力与电池",
+    "diagnostic": "自检诊断",
 }
 
 
@@ -49,11 +63,13 @@ class WulingEntity(CoordinatorEntity[WulingCoordinator]):
             serial_number=self._vin,
         )
 
-    def assign_entity_id(self, platform: str, obj_id: str) -> None:
-        """显式指定实体 ID；分组后缀保证平台内 ID 全局唯一，不跨组撞车。"""
-        suffix, _ = GROUPS.get(self._group, GROUPS["main"])
-        prefix = f"{suffix}_" if suffix else ""
-        self.entity_id = f"{platform}.{self._vin.lower()}_{prefix}{obj_id}"
+    def assign_entity_id(self, platform: str, key: str) -> None:
+        """实体 ID = ``{平台}.{vin}_{语义key}``。
+
+        分组（door/window/light/…）只用于归类、图标与界面排列，不拼进 ID；
+        语义 key 在平台内保证唯一，对齐 y5000 / shanlan 参考项目，便于多项目迁移整合。
+        """
+        self.entity_id = f"{platform}.{self._vin.lower()}_{key}"
 
     @property
     def data(self) -> dict[str, Any]:

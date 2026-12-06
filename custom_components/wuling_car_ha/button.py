@@ -37,7 +37,7 @@ class WulingFindCarButton(WulingEntity, ButtonEntity):
     def __init__(self, coordinator: WulingCoordinator) -> None:
         super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_find_car"
-        self.assign_entity_id("button", "05_find_car")
+        self.assign_entity_id("button", "find_car")
 
     async def async_press(self) -> None:
         _LOGGER.debug("用户操作：寻车（%s）", self.entity_id)
@@ -51,7 +51,7 @@ class WulingRefreshButton(WulingEntity, ButtonEntity):
     def __init__(self, coordinator: WulingCoordinator) -> None:
         super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_refresh"
-        self.assign_entity_id("button", "06_refresh")
+        self.assign_entity_id("button", "refresh")
 
     async def async_press(self) -> None:
         _LOGGER.debug("用户操作：立即刷新（%s）", self.entity_id)
@@ -68,7 +68,7 @@ class WulingIgnitionButton(WulingEntity, ButtonEntity):
     def __init__(self, coordinator: WulingCoordinator) -> None:
         super().__init__(coordinator, "control")
         self._attr_unique_id = f"{self._vin}_ignition"
-        self.assign_entity_id("button", "07_ignition")
+        self.assign_entity_id("button", "ignition")
 
     async def async_press(self) -> None:
         _LOGGER.debug("用户操作：上电授权（%s）", self.entity_id)

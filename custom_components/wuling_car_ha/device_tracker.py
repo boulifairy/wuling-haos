@@ -31,7 +31,7 @@ class WulingTracker(WulingEntity, TrackerEntity):
     def __init__(self, coordinator: WulingCoordinator) -> None:
         super().__init__(coordinator, "main")
         self._attr_unique_id = f"{self._vin}_location"
-        self.assign_entity_id("device_tracker", "00_location")
+        self.assign_entity_id("device_tracker", "location")
 
     @property
     def source_type(self) -> SourceType:
