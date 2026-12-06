@@ -122,6 +122,7 @@ class WulingAPI:
 
     def login(self) -> str:
         """表单登录，成功后把 access_token 存到实例并返回。"""
+        _LOGGER.debug("发起登录：手机号尾号=%s", self.mobile[-4:])
         form = {
             "mobile": self.mobile,
             "password": self.password,
@@ -150,6 +151,7 @@ class WulingAPI:
         if not token:
             raise AuthError("登录成功但没有拿到 token")
         self.token = token
+        _LOGGER.debug("登录成功，access_token 长度=%d", len(token))
         return token
 
     def ensure_token(self) -> str:
@@ -345,6 +347,10 @@ class WulingAPI:
             raise WulingError("车况数据为空（车辆可能离线）")
         self.vin = info.get("vin") or self.vin
         self.car_name = info.get("carName") or info.get("carTypeName") or self.car_name
+        _LOGGER.debug(
+            "主车况返回：info 字段=%s，status 字段=%s",
+            sorted(info.keys()), sorted(status.keys()),
+        )
         return {"info": info, "status": status, "raw": d}
 
     def get_check(self) -> dict:
@@ -528,4 +534,7 @@ class WulingAPI:
     def _control(self, path: str, fields: dict[str, Any]) -> None:
         if not self.vin:
             self.get_status()
+        # 控车字段里不含密码等敏感信息；VIN 保留便于区分多车账号
+        _LOGGER.debug("下发控车指令 %s：%s", path, fields)
         self._post(const.CONTROL_BASE + path, fields)
+        _LOGGER.debug("控车指令 %s 服务端已受理", path)

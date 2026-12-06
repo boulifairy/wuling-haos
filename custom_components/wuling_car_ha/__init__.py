@@ -29,6 +29,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     interval = entry.options.get(const.CONF_SCAN_INTERVAL, const.DEFAULT_SCAN_INTERVAL)
     enable_mqtt = entry.options.get(const.CONF_ENABLE_MQTT, True)
 
+    # 默认把本集成日志级别开到 DEBUG：逐实体排查时能看到刷新 / 推送 / 控车全过程。
+    # 若日常使用觉得日志太多，可在 configuration.yaml 的 logger 里把
+    # wuling_car_ha 调成 warning，无需改代码。
+    logging.getLogger(const.DOMAIN).setLevel(logging.DEBUG)
+    _LOGGER.debug(
+        "初始化集成条目：账号尾号=%s，轮询间隔=%s 秒，MQTT 实时推送=%s",
+        api.mobile[-4:], interval, "开启" if enable_mqtt else "关闭",
+    )
+
     coordinator = WulingCoordinator(hass, api, interval, enable_mqtt)
     # 首次拉取：鉴权失败走 ConfigEntryAuthFailed，网络类失败 HA 会自动重试
     await coordinator.async_config_entry_first_refresh()
@@ -36,6 +45,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data.setdefault(const.DOMAIN, {})[entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    _LOGGER.debug("平台实体挂载完成：%s", [p.value for p in PLATFORMS])
     return True
 
 

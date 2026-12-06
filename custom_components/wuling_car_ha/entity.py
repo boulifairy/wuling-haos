@@ -40,16 +40,13 @@ class WulingEntity(CoordinatorEntity[WulingCoordinator]):
 
         # 全部实体挂同一台主设备；分组后缀只保留给实体 ID 使用
         identifiers = {(const.DOMAIN, self._vin)}
-        device_name = car_name
-        via = None
 
         self._attr_device_info = DeviceInfo(
             identifiers=identifiers,
             manufacturer=const.MANUFACTURER,
             model=model,
-            name=device_name,
+            name=car_name,
             serial_number=self._vin,
-            via_device=via,
         )
 
     def assign_entity_id(self, platform: str, obj_id: str) -> None:

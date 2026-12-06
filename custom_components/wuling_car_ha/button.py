@@ -1,6 +1,8 @@
 """按钮平台：寻车、立即刷新、上电授权（挂在远程车控设备下）。"""
 from __future__ import annotations
 
+import logging
+
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -11,18 +13,21 @@ from . import const
 from .coordinator import WulingCoordinator
 from .entity import WulingEntity
 
+_LOGGER = logging.getLogger(__name__)
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator: WulingCoordinator = hass.data[const.DOMAIN][entry.entry_id]
-    async_add_entities(
-        [
-            WulingFindCarButton(coordinator),
-            WulingRefreshButton(coordinator),
-            WulingIgnitionButton(coordinator),
-        ]
-    )
+    entities = [
+        WulingFindCarButton(coordinator),
+        WulingRefreshButton(coordinator),
+        WulingIgnitionButton(coordinator),
+    ]
+    _LOGGER.debug("按钮平台挂载 %d 个实体：%s", len(entities),
+                  [e.entity_id for e in entities])
+    async_add_entities(entities)
 
 
 class WulingFindCarButton(WulingEntity, ButtonEntity):
@@ -35,6 +40,7 @@ class WulingFindCarButton(WulingEntity, ButtonEntity):
         self.assign_entity_id("button", "05_find_car")
 
     async def async_press(self) -> None:
+        _LOGGER.debug("用户操作：寻车（%s）", self.entity_id)
         await self.hass.async_add_executor_job(self.coordinator.api.search_car)
 
 
@@ -48,6 +54,7 @@ class WulingRefreshButton(WulingEntity, ButtonEntity):
         self.assign_entity_id("button", "06_refresh")
 
     async def async_press(self) -> None:
+        _LOGGER.debug("用户操作：立即刷新（%s）", self.entity_id)
         await self.coordinator.async_request_refresh()
 
 
@@ -64,4 +71,5 @@ class WulingIgnitionButton(WulingEntity, ButtonEntity):
         self.assign_entity_id("button", "07_ignition")
 
     async def async_press(self) -> None:
+        _LOGGER.debug("用户操作：上电授权（%s）", self.entity_id)
         await self.hass.async_add_executor_job(self.coordinator.api.authorize_ignition)

@@ -1,6 +1,8 @@
 """车辆位置实体。坐标为 0,0 时视为没有定位，不标到几内亚湾。"""
 from __future__ import annotations
 
+import logging
+
 from homeassistant.components.device_tracker import SourceType, TrackerEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -10,12 +12,16 @@ from . import const
 from .coordinator import WulingCoordinator
 from .entity import WulingEntity
 
+_LOGGER = logging.getLogger(__name__)
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator: WulingCoordinator = hass.data[const.DOMAIN][entry.entry_id]
-    async_add_entities([WulingTracker(coordinator)])
+    entity = WulingTracker(coordinator)
+    _LOGGER.debug("定位平台挂载实体：%s", entity.entity_id)
+    async_add_entities([entity])
 
 
 class WulingTracker(WulingEntity, TrackerEntity):

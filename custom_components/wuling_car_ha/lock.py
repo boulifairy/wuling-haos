@@ -1,6 +1,8 @@
 """车门锁实体。锁定字段统一约定：0=已锁、1=未锁；分门锁/尾门锁在 coordinator 里解码为布尔。"""
 from __future__ import annotations
 
+import logging
+
 from homeassistant.components.lock import LockEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -11,12 +13,16 @@ from . import const
 from .coordinator import WulingCoordinator
 from .entity import WulingEntity
 
+_LOGGER = logging.getLogger(__name__)
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator: WulingCoordinator = hass.data[const.DOMAIN][entry.entry_id]
-    async_add_entities([WulingLock(coordinator)])
+    entity = WulingLock(coordinator)
+    _LOGGER.debug("门锁平台挂载实体：%s", entity.entity_id)
+    async_add_entities([entity])
 
 
 class WulingLock(WulingEntity, LockEntity):
@@ -47,9 +53,11 @@ class WulingLock(WulingEntity, LockEntity):
         }
 
     async def async_lock(self, **kwargs) -> None:
+        _LOGGER.debug("用户操作：落锁（%s）", self.entity_id)
         await self._run(self.coordinator.api.lock)
 
     async def async_unlock(self, **kwargs) -> None:
+        _LOGGER.debug("用户操作：解锁（%s）", self.entity_id)
         await self._run(self.coordinator.api.unlock)
 
     async def _run(self, fn) -> None:

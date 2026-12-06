@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import logging
+
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -15,17 +17,20 @@ from . import const
 from .coordinator import WulingCoordinator
 from .entity import WulingEntity
 
+_LOGGER = logging.getLogger(__name__)
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator: WulingCoordinator = hass.data[const.DOMAIN][entry.entry_id]
-    async_add_entities(
-        [
-            WulingWindowSwitch(coordinator),
-            WulingTailgateSwitch(coordinator),
-        ]
-    )
+    entities = [
+        WulingWindowSwitch(coordinator),
+        WulingTailgateSwitch(coordinator),
+    ]
+    _LOGGER.debug("开关平台挂载 %d 个实体：%s", len(entities),
+                  [e.entity_id for e in entities])
+    async_add_entities(entities)
 
 
 class _BaseSwitch(WulingEntity, SwitchEntity):
@@ -57,9 +62,11 @@ class WulingWindowSwitch(_BaseSwitch):
         return None if v is None else bool(v)
 
     async def async_turn_on(self, **kwargs) -> None:
+        _LOGGER.debug("用户操作：车窗降下（%s）", self.entity_id)
         await self._run(lambda: self.coordinator.api.window(1))
 
     async def async_turn_off(self, **kwargs) -> None:
+        _LOGGER.debug("用户操作：车窗升起（%s）", self.entity_id)
         await self._run(lambda: self.coordinator.api.window(0))
 
 
@@ -80,7 +87,9 @@ class WulingTailgateSwitch(_BaseSwitch):
         return None if v is None else bool(v)
 
     async def async_turn_on(self, **kwargs) -> None:
+        _LOGGER.debug("用户操作：尾门升起（%s）", self.entity_id)
         await self._run(lambda: self.coordinator.api.tailgate(1))
 
     async def async_turn_off(self, **kwargs) -> None:
+        _LOGGER.debug("用户操作：尾门关闭（%s）", self.entity_id)
         await self._run(lambda: self.coordinator.api.tailgate(0))

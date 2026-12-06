@@ -12,6 +12,8 @@
 """
 from __future__ import annotations
 
+import logging
+
 from homeassistant.components.climate import (
     ATTR_TEMPERATURE,
     HVACAction,
@@ -29,6 +31,8 @@ from . import const
 from .coordinator import WulingCoordinator
 from .entity import WulingEntity
 
+_LOGGER = logging.getLogger(__name__)
+
 # acStatus → HA HVAC 模式
 _HVAC_MAP = {0: HVACMode.OFF, 1: HVACMode.COOL, 2: HVACMode.HEAT}
 _HVAC_ACTION_MAP = {
@@ -43,7 +47,9 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator: WulingCoordinator = hass.data[const.DOMAIN][entry.entry_id]
-    async_add_entities([WulingClimate(coordinator)])
+    entity = WulingClimate(coordinator)
+    _LOGGER.debug("空调平台挂载实体：%s", entity.entity_id)
+    async_add_entities([entity])
 
 
 class WulingClimate(WulingEntity, ClimateEntity):
@@ -117,6 +123,7 @@ class WulingClimate(WulingEntity, ClimateEntity):
         async_call_later(self.hass, delay, _later)
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        _LOGGER.debug("用户操作：空调模式=%s（%s）", hvac_mode, self.entity_id)
         api = self.coordinator.api
         if hvac_mode == HVACMode.OFF:
             await self._run(api.climate_off)
@@ -144,12 +151,14 @@ class WulingClimate(WulingEntity, ClimateEntity):
         num = kwargs.get(ATTR_TEMPERATURE)
         if num is None:
             return
+        _LOGGER.debug("用户操作：空调目标温度=%s℃（%s）", num, self.entity_id)
         await self._run(lambda: self.coordinator.api.climate_control(
             acc_on_off=1, status=self._status_for_current_mode(),
             temperature=num, blower_lvl=self._attr_fan_mode or DEFAULT_FAN,
         ))
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
+        _LOGGER.debug("用户操作：空调风量=%s 档（%s）", fan_mode, self.entity_id)
         self._attr_fan_mode = fan_mode
         await self._run(lambda: self.coordinator.api.climate_control(
             acc_on_off=1, status=self._status_for_current_mode(),
