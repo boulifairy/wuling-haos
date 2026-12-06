@@ -129,6 +129,9 @@ SENSORS: tuple[Desc, ...] = (
          DIAG, "diagnostic", "03_cdu_state"),
     Desc("collect_time", "数据采集时间", None, None, None, "mdi:clock-outline",
          DIAG, "diagnostic", "04_collect_time"),
+    # 登录账号取自集成配置（api.mobile），不走车况报文；密码不在任何实体中展示
+    Desc("account", "登录账号", None, None, None, "mdi:account",
+         DIAG, "diagnostic", "05_account"),
 
     # ---- 轮胎系统：左前 1、右前 2、左后 3、右后 4 ----
     Desc("tire_temp", "当前测温胎温", UnitOfTemperature.CELSIUS,
@@ -194,4 +197,7 @@ class WulingSensor(WulingEntity, SensorEntity):
 
     @property
     def native_value(self):
+        # 登录账号取自集成配置，不依赖轮询报文
+        if self.desc.key == "account":
+            return self.coordinator.api.mobile
         return self.get(self.desc.key)
